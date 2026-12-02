@@ -197,6 +197,57 @@ class GalleryHelperWorkflowTests(unittest.TestCase):
         calls = self.log_file.read_text(encoding="utf-8").splitlines()
         self.assertIn("theme bg next", calls)
 
+    def test_preview_and_apply_reject_unsafe_inputs(self):
+        for bad_url in (
+            "https://evil.invalid/assets/themes/foo.png",
+            "https://omarchy.org/assets/themes/../secret.png",
+            "https://omarchy.org/assets/themes/sub/foo.png",
+            "https://omarchy.org/assets/themes/foo.svg",
+        ):
+            res = self.run_helper("preview", bad_url)
+            self.assertNotEqual(res.returncode, 0, bad_url)
+
+        # Invalid slug, non-GitHub repo, and missing background color with --solid.
+        self.assertNotEqual(self.run_helper("apply", "--slug", "../bad").returncode, 0)
+        self.assertNotEqual(
+            self.run_helper("apply", "--slug", "newtheme", "--repo", "https://evil.invalid/a/b").returncode,
+            0,
+        )
+        self.assertNotEqual(
+            self.run_helper("apply", "--slug", "everforest", "--solid").returncode,
+            0,
+        )
+
+        # Broken symlink at user theme path must not be overwritten.
+        user_themes = self.home / ".config/omarchy/themes"
+        user_themes.mkdir(parents=True)
+        (user_themes / "broken").symlink_to("/nonexistent/target")
+        res = self.run_helper(
+            "apply", "--slug", "broken", "--repo", "https://github.com/user/omarchy-broken"
+        )
+        self.assertNotEqual(res.returncode, 0)
+
+    def test_scan_marks_fresh_palette_cache_as_checked(self):
+        cache_dir = self.cache / "omarchy-theme-gallery"
+        cache_dir.mkdir(parents=True)
+        (cache_dir / "gallery.html").write_text(
+            '<a href="https://github.com/user/omarchy-cached-theme">'
+            '<img src="/assets/themes/cached.webp" alt="Cached"></a>'
+            '<a href="https://github.com/user/omarchy-fresh-theme">'
+            '<img src="/assets/themes/fresh.webp" alt="Fresh"></a>',
+            encoding="utf-8",
+        )
+        # Empty 404 cache file for "cached" must count as checked within 1 day.
+        cached_url = helper.palette_url("https://github.com/user/omarchy-cached-theme")
+        cache_path = helper.palette_cache_path(cache_dir, cached_url)
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_bytes(b"")
+
+        data = json.loads(self.run_helper("scan").stdout)
+        by_key = {row["key"]: row for row in data["entries"]}
+        self.assertTrue(by_key["cached"]["paletteChecked"])
+        self.assertFalse(by_key["fresh"]["paletteChecked"])
+
 
 class SetupMenuTests(unittest.TestCase):
     def setUp(self):
@@ -257,6 +308,42 @@ class SetupMenuTests(unittest.TestCase):
         self.assertIn("// User comment that must survive.", raw)
         parsed = setup_menu.parse_jsonc(raw)
         self.assertEqual(list(parsed.keys()), ["personal.notes"])
+
+    def test_trailing_comment_with_brace_and_missing_config_file(self):
+        # Trailing comment (including a '}') right before closing '}' without trailing comma.
+        self.menu.write_text(
+            "{\n"
+            '  "personal.notes": {"icon": "N", "label": "Notes", "action": "nvim"}\n'
+            "  // trailing comment with } inside\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        res = self.run_setup("--add-menu-item")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        raw = self.menu.read_text(encoding="utf-8")
+        self.assertIn("// trailing comment with } inside", raw)
+        parsed = setup_menu.parse_jsonc(raw)
+        self.assertIn("personal.notes", parsed)
+        self.assertIn("appearance.theme-gallery", parsed)
+
+        # Creating a config file from scratch when none exists yet.
+        missing = Path(self.tmp.name) / "nested" / "omarchy-menu.jsonc"
+        res = subprocess.run(
+            [
+                "/usr/bin/python3",
+                str(SETUP_MENU_PATH),
+                "--config",
+                str(missing),
+                "--no-refresh",
+                "--replace-theme-picker",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        parsed = setup_menu.parse_jsonc(missing.read_text(encoding="utf-8"))
+        self.assertEqual(list(parsed.keys()), ["appearance.theme"])
 
 
 class ManifestContractTests(unittest.TestCase):

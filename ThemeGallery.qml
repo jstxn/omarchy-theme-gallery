@@ -15,7 +15,6 @@ import qs.Ui
 Item {
     id: root
 
-    property string omarchyPath: Quickshell.env("OMARCHY_PATH")
     property var shell: null
     property var manifest: null
 
@@ -75,15 +74,18 @@ Item {
     }
 
     function close() {
+        galleryView.closePopup()
         root.opened = false
     }
 
     function dismiss() {
         if (backend.busy)
-            return
+            return false
+        galleryView.closePopup()
         root.opened = false
         if (root.shell && typeof root.shell.hide === "function")
             root.shell.hide(root.pluginId)
+        return true
     }
 
     IpcHandler {
@@ -97,17 +99,20 @@ Item {
         }
 
         function close(): string {
-            if (root.shell && typeof root.shell.hide === "function")
-                return root.shell.hide(root.pluginId) ? "ok" : "error"
-            root.close()
-            return "ok"
+            if (backend.busy)
+                return "busy"
+            return root.dismiss() ? "ok" : "error"
         }
 
         function toggle(): string {
-            if (root.shell && typeof root.shell.toggle === "function")
-                return root.shell.toggle(root.pluginId, "{}") ? "ok" : "error"
-            if (root.opened) root.close()
-            else root.open("{}")
+            if (root.opened) {
+                if (backend.busy)
+                    return "busy"
+                return root.dismiss() ? "ok" : "error"
+            }
+            if (root.shell && typeof root.shell.summon === "function")
+                return root.shell.summon(root.pluginId, "{}") ? "ok" : "error"
+            root.open("{}")
             return "ok"
         }
     }
@@ -119,6 +124,77 @@ Item {
         watchChanges: true
         onLoaded: backend.updateActive(text())
         onFileChanged: reload()
+    }
+
+    // Runs scripts/gallery-helper.py and waits for both process exit and collected
+    // stream EOF before emitting completed(), avoiding pipe-drain races and stale text.
+    component HelperProcess: Process {
+        id: hp
+        property bool collectStdout: true
+        property bool collectStderr: false
+        property bool _active: false
+        property bool _exited: false
+        property bool _outDone: true
+        property bool _errDone: true
+        property int _exitCode: -1
+        property string _outText: ""
+        property string _errText: ""
+
+        signal completed(int exitCode, string stdoutText, string stderrText)
+
+        function cancel() {
+            _active = false
+            running = false
+        }
+
+        function run(args) {
+            _active = false
+            running = false
+            _exited = false
+            _exitCode = -1
+            _outDone = !collectStdout
+            _errDone = !collectStderr
+            _outText = ""
+            _errText = ""
+            _active = true
+            command = ["/usr/bin/python3", "-B", root.helperPath].concat(args)
+            running = true
+        }
+
+        function _maybeFinish() {
+            if (!_active || !_exited || !_outDone || !_errDone)
+                return
+            _active = false
+            completed(_exitCode, _outText, _errText)
+        }
+
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: {
+                if (!hp._active || !hp.collectStdout)
+                    return
+                hp._outText = text
+                hp._outDone = true
+                hp._maybeFinish()
+            }
+        }
+        stderr: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: {
+                if (!hp._active || !hp.collectStderr)
+                    return
+                hp._errText = text
+                hp._errDone = true
+                hp._maybeFinish()
+            }
+        }
+        onExited: function(exitCode) {
+            if (!_active)
+                return
+            _exitCode = exitCode
+            _exited = true
+            _maybeFinish()
+        }
     }
 
     QtObject {
@@ -135,11 +211,14 @@ Item {
         property var themePalettes: ({})
         property bool paletteLoading: false
 
+        property int snapshotGen: 0
+        property int appliedSnapshotGen: 0
+        property bool scanPending: false
         property int previewRequest: 0
-        property int runningPreviewRequest: 0
         property string pendingPreviewUrl: ""
         property string pendingPreviewKey: ""
         property var cachedPreviewPaths: ({})
+        property var checkedPalettes: ({})
         property string actionName: ""
         property var pendingFavoriteSlugs: []
         property var pendingPaletteUpdates: ({})
@@ -154,21 +233,42 @@ Item {
                 active = next
         }
 
-        function applySnapshot(snapshot) {
-            if (!snapshot || typeof snapshot !== "object")
+        function applySnapshot(snapshot, gen) {
+            if (!snapshot || typeof snapshot !== "object" || gen < appliedSnapshotGen)
                 return
+            appliedSnapshotGen = gen
             listAboutToChange(false)
             if (typeof snapshot.active === "string")
                 active = snapshot.active
-            if (Array.isArray(snapshot.entries))
+            if (Array.isArray(snapshot.entries)) {
                 entries = snapshot.entries
+                var checked = ({})
+                for (var key in checkedPalettes)
+                    checked[key] = checkedPalettes[key]
+                for (var i = 0; i < snapshot.entries.length; i++) {
+                    const row = snapshot.entries[i]
+                    if (row && row.paletteChecked)
+                        checked[row.key] = true
+                }
+                checkedPalettes = checked
+            }
             if (snapshot.themePalettes && typeof snapshot.themePalettes === "object")
                 themePalettes = snapshot.themePalettes
-            if (Array.isArray(snapshot.favorites))
+            if (Array.isArray(snapshot.favorites) && !favoriteProcess.running && !pendingFavoriteSlugs.length)
                 favorites = snapshot.favorites
             listChanged(false)
             if (bulkPaletteRequested)
                 loadAccentColors()
+        }
+
+        function handlePaletteLine(line) {
+            if (!line)
+                return
+            try {
+                const payload = JSON.parse(line)
+                if (payload && payload.updates)
+                    mergePaletteUpdates(payload.updates)
+            } catch (e) { /* ignore partial lines */ }
         }
 
         function mergePaletteUpdates(updates) {
@@ -177,6 +277,7 @@ Item {
             var hasAny = false
             for (var key in updates) {
                 pendingPaletteUpdates[key] = updates[key]
+                checkedPalettes[key] = true
                 hasAny = true
             }
             if (hasAny && !paletteBatchTimer.running)
@@ -201,11 +302,14 @@ Item {
         }
 
         function scan() {
-            if (scanProcess.running)
+            if (scanProcess.running) {
+                scanPending = true
                 return
-            scanStdout.buffer = ""
-            scanProcess.command = ["/usr/bin/python3", "-B", root.helperPath, "scan"]
-            scanProcess.running = true
+            }
+            scanPending = false
+            snapshotGen += 1
+            scanProcess.gen = snapshotGen
+            scanProcess.run(["scan"])
         }
 
         function reload() {
@@ -213,24 +317,24 @@ Item {
                 return
             refreshing = true
             status = ""
-            refreshStdout.buffer = ""
-            refreshStderr.buffer = ""
-            refreshProcess.command = ["/usr/bin/python3", "-B", root.helperPath, "refresh"]
-            refreshProcess.running = true
+            snapshotGen += 1
+            refreshProcess.gen = snapshotGen
+            refreshProcess.run(["refresh"])
         }
 
         function showPreview(entry) {
             previewRequest += 1
             previewDelay.stop()
-            if (previewProcess.running)
-                previewProcess.running = false
+            previewProcess.cancel()
             preview = ""
             previewLoading = false
+            pendingPreviewUrl = ""
+            pendingPreviewKey = ""
 
             if (!entry || !entry.key)
                 return
 
-            if (entry.repo && (!themePalettes[entry.key] || !themePalettes[entry.key].accent || !themePalettes[entry.key].background))
+            if (entry.repo && !checkedPalettes[entry.key])
                 requestSinglePalette(entry)
 
             const local = String(entry.local || "")
@@ -243,7 +347,6 @@ Item {
             } else if (remote.indexOf("https://omarchy.org/assets/themes/") === 0) {
                 pendingPreviewUrl = remote
                 pendingPreviewKey = String(entry.key)
-                runningPreviewRequest = previewRequest
                 previewLoading = true
                 previewDelay.restart()
             }
@@ -252,6 +355,7 @@ Item {
         function requestSinglePalette(entry) {
             if (!entry || !entry.key || !entry.slug || !entry.repo)
                 return
+            checkedPalettes[entry.key] = true
             if (paletteOneProcess.running)
                 paletteOneProcess.running = false
             paletteOneProcess.command = [
@@ -291,9 +395,7 @@ Item {
             if (favoriteProcess.running || !pendingFavoriteSlugs.length)
                 return
             const slug = pendingFavoriteSlugs.shift()
-            favoriteStdout.buffer = ""
-            favoriteProcess.command = ["/usr/bin/python3", "-B", root.helperPath, "favorite", slug]
-            favoriteProcess.running = true
+            favoriteProcess.run(["favorite", slug])
         }
 
         function apply(key, solidBackground) {
@@ -321,18 +423,16 @@ Item {
             status = entry.installed
                 ? qsTr("Applying %1…").arg(actionName)
                 : qsTr("Installing %1…").arg(actionName)
-            applyStderr.buffer = ""
 
-            var cmd = [
-                "/usr/bin/python3", "-B", root.helperPath, "apply",
+            var args = [
+                "apply",
                 "--slug", String(entry.slug || ""),
                 "--repo", String(entry.repo || ""),
                 "--background", background
             ]
             if (solidBackground)
-                cmd.push("--solid")
-            applyProcess.command = cmd
-            applyProcess.running = true
+                args.push("--solid")
+            applyProcess.run(args)
         }
     }
 
@@ -343,9 +443,9 @@ Item {
         onTriggered: {
             if (!backend.pendingPreviewUrl)
                 return
-            previewStdout.buffer = ""
-            previewProcess.command = ["/usr/bin/python3", "-B", root.helperPath, "preview", backend.pendingPreviewUrl]
-            previewProcess.running = true
+            previewProcess.requestId = backend.previewRequest
+            previewProcess.targetKey = backend.pendingPreviewKey
+            previewProcess.run(["preview", backend.pendingPreviewUrl])
         }
     }
 
@@ -356,53 +456,37 @@ Item {
         onTriggered: backend.flushPaletteUpdates()
     }
 
-    Process {
+    HelperProcess {
         id: scanProcess
-        running: false
-        stdout: StdioCollector {
-            id: scanStdout
-            property string buffer: ""
-            waitForEnd: true
-            onStreamFinished: buffer = text
-        }
-        onExited: function(exitCode) {
-            if (exitCode !== 0)
-                return
-            const raw = String(scanStdout.text || scanStdout.buffer || "").trim()
-            if (!raw)
-                return
-            try {
-                backend.applySnapshot(JSON.parse(raw))
-            } catch (e) {
-                console.warn("jstxn.theme-gallery: failed to parse scan output:", e)
+        property int gen: 0
+        onCompleted: function(exitCode, stdoutText) {
+            if (exitCode === 0) {
+                const raw = stdoutText.trim()
+                if (raw) {
+                    try {
+                        backend.applySnapshot(JSON.parse(raw), scanProcess.gen)
+                    } catch (e) {
+                        console.warn("jstxn.theme-gallery: failed to parse scan output:", e)
+                    }
+                }
             }
+            if (backend.scanPending)
+                backend.scan()
         }
     }
 
-    Process {
+    HelperProcess {
         id: refreshProcess
-        running: false
-        stdout: StdioCollector {
-            id: refreshStdout
-            property string buffer: ""
-            waitForEnd: true
-            onStreamFinished: buffer = text
-        }
-        stderr: StdioCollector {
-            id: refreshStderr
-            property string buffer: ""
-            waitForEnd: true
-            onStreamFinished: buffer = text
-        }
-        onExited: function(exitCode) {
+        property int gen: 0
+        onCompleted: function(exitCode, stdoutText) {
             backend.refreshing = false
-            const raw = String(refreshStdout.text || refreshStdout.buffer || "").trim()
+            const raw = stdoutText.trim()
             if (exitCode === 0 && raw) {
                 try {
                     const snapshot = JSON.parse(raw)
                     if (!backend.busy)
                         backend.status = ""
-                    backend.applySnapshot(snapshot)
+                    backend.applySnapshot(snapshot, refreshProcess.gen)
                     return
                 } catch (e) {
                     console.warn("jstxn.theme-gallery: failed to parse refresh output:", e)
@@ -417,76 +501,49 @@ Item {
         }
     }
 
-    Process {
+    HelperProcess {
         id: previewProcess
-        running: false
-        stdout: StdioCollector {
-            id: previewStdout
-            property string buffer: ""
-            waitForEnd: true
-            onStreamFinished: buffer = text
-        }
-        onExited: function(exitCode) {
-            const path = String(previewStdout.text || previewStdout.buffer || "").trim()
-            if (backend.previewRequest === backend.runningPreviewRequest) {
-                if (exitCode === 0 && path) {
-                    if (backend.pendingPreviewKey)
-                        backend.cachedPreviewPaths[backend.pendingPreviewKey] = path
-                    backend.preview = root.fileUrl(path)
-                }
-                backend.previewLoading = false
+        property int requestId: 0
+        property string targetKey: ""
+        onCompleted: function(exitCode, stdoutText) {
+            if (previewProcess.requestId !== backend.previewRequest)
+                return
+            const path = stdoutText.trim()
+            if (exitCode === 0 && path) {
+                if (previewProcess.targetKey)
+                    backend.cachedPreviewPaths[previewProcess.targetKey] = path
+                backend.preview = root.fileUrl(path)
             }
+            backend.previewLoading = false
         }
     }
 
     Process {
         id: paletteOneProcess
         running: false
-        stdout: SplitParser {
-            onRead: function(line) {
-                if (!line)
-                    return
-                try {
-                    const payload = JSON.parse(line)
-                    if (payload && payload.updates)
-                        backend.mergePaletteUpdates(payload.updates)
-                } catch (e) { /* ignore partial lines */ }
-            }
-        }
+        stdout: SplitParser { onRead: function(line) { backend.handlePaletteLine(line) } }
     }
 
     Process {
         id: palettesProcess
         running: false
-        stdout: SplitParser {
-            onRead: function(line) {
-                if (!line)
-                    return
-                try {
-                    const payload = JSON.parse(line)
-                    if (payload && payload.updates)
-                        backend.mergePaletteUpdates(payload.updates)
-                } catch (e) { /* ignore partial lines */ }
-            }
-        }
+        stdout: SplitParser { onRead: function(line) { backend.handlePaletteLine(line) } }
         onExited: function() {
             backend.flushPaletteUpdates()
+            for (var i = 0; i < backend.entries.length; i++) {
+                const row = backend.entries[i]
+                if (row && row.key)
+                    backend.checkedPalettes[row.key] = true
+            }
             backend.paletteLoading = false
         }
     }
 
-    Process {
+    HelperProcess {
         id: favoriteProcess
-        running: false
-        stdout: StdioCollector {
-            id: favoriteStdout
-            property string buffer: ""
-            waitForEnd: true
-            onStreamFinished: buffer = text
-        }
-        onExited: function(exitCode) {
+        onCompleted: function(exitCode, stdoutText) {
             if (exitCode === 0) {
-                const raw = String(favoriteStdout.text || favoriteStdout.buffer || "").trim()
+                const raw = stdoutText.trim()
                 if (raw && !backend.pendingFavoriteSlugs.length) {
                     try {
                         const parsed = JSON.parse(raw)
@@ -501,22 +558,17 @@ Item {
         }
     }
 
-    Process {
+    HelperProcess {
         id: applyProcess
-        running: false
-        stderr: StdioCollector {
-            id: applyStderr
-            property string buffer: ""
-            waitForEnd: true
-            onStreamFinished: buffer = text
-        }
-        onExited: function(exitCode) {
+        collectStdout: false
+        collectStderr: true
+        onCompleted: function(exitCode, _stdoutText, stderrText) {
             backend.busy = false
             backend.scan()
             if (exitCode === 0) {
                 backend.status = qsTr("Applied %1").arg(backend.actionName)
             } else {
-                const lines = String(applyStderr.text || applyStderr.buffer || "").trim().split("\n")
+                const lines = stderrText.trim().split("\n")
                 const detail = String(lines[lines.length - 1] || "").slice(0, 180)
                 backend.status = detail
                     ? qsTr("Could not apply %1. %2").arg(backend.actionName).arg(detail)

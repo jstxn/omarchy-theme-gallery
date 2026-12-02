@@ -311,12 +311,16 @@ def build_snapshot(paths: dict[str, Path], catalog: list[dict[str, str]]) -> dic
         key = row["key"]
         url = palette_url(row.get("repo", ""))
         local = read_palette_file(directory / "colors.toml") if directory else {}
+        cache_path = palette_cache_path(cache_dir, url) if url else None
         remote = (
             {}
-            if (not url or len(local) == 2)
-            else read_palette_file(palette_cache_path(cache_dir, url))
+            if (not cache_path or len(local) == 2)
+            else read_palette_file(cache_path)
         )
         theme_palettes[key] = effective_palette(remote, local)
+        row["paletteChecked"] = (
+            not url or len(local) == 2 or is_palette_cache_fresh(cache_path)
+        )
 
     for raw in catalog:
         row = dict(raw)
@@ -450,13 +454,14 @@ def is_palette_cache_fresh(path: Path) -> bool:
     return 0 <= age < ttl
 
 
-def fetch_one_palette(
+def resolve_palette_target(
     paths: dict[str, Path],
     installed_dirs: dict[str, Path],
     key: str,
     slug: str,
     repo: str,
-) -> tuple[str, dict[str, str]] | None:
+) -> tuple[str, dict[str, str], Path] | None:
+    """Return (url, local_palette, cache_path) if a remote palette fetch is needed."""
     url = palette_url(repo)
     if not url:
         return None
@@ -468,6 +473,15 @@ def fetch_one_palette(
     cache_path = palette_cache_path(paths["cache"], url)
     if is_palette_cache_fresh(cache_path):
         return None
+    return url, local, cache_path
+
+
+def fetch_resolved_palette(
+    key: str,
+    url: str,
+    local: dict[str, str],
+    cache_path: Path,
+) -> tuple[str, dict[str, str]] | None:
     status, data, err = curl_fetch(url, MAX_PALETTE_BYTES, timeout=7)
     if err:
         return None
@@ -526,7 +540,10 @@ def cmd_preview(paths: dict[str, Path], remote_url: str) -> int:
 
 def cmd_palette_one(paths: dict[str, Path], key: str, slug: str, repo: str) -> int:
     installed_dirs = scan_installed_dirs(paths)
-    result = fetch_one_palette(paths, installed_dirs, key, slug, repo)
+    target = resolve_palette_target(paths, installed_dirs, key, slug, repo)
+    if not target:
+        return 0
+    result = fetch_resolved_palette(key, *target)
     if result:
         r_key, palette = result
         print(json.dumps({"updates": {r_key: palette}}), flush=True)
@@ -536,25 +553,19 @@ def cmd_palette_one(paths: dict[str, Path], key: str, slug: str, repo: str) -> i
 def cmd_palettes(paths: dict[str, Path]) -> int:
     catalog = load_cached_catalog(paths)
     installed_dirs = scan_installed_dirs(paths)
-    pending: list[tuple[str, str, str]] = []
+    pending: list[tuple[str, str, dict[str, str], Path]] = []
     seen_keys: set[str] = set()
     for row in catalog:
         key = row["key"]
-        slug = row["slug"]
-        repo = row["repo"]
         if key in seen_keys:
             continue
-        url = palette_url(repo)
-        if not url:
-            continue
-        local_slug = slug if slug in installed_dirs else key
-        local_dir = installed_dirs.get(local_slug)
-        if local_dir and len(read_palette_file(local_dir / "colors.toml")) == 2:
-            continue
-        if is_palette_cache_fresh(palette_cache_path(paths["cache"], url)):
+        target = resolve_palette_target(
+            paths, installed_dirs, key, row["slug"], row["repo"]
+        )
+        if not target:
             continue
         seen_keys.add(key)
-        pending.append((key, slug, repo))
+        pending.append((key, *target))
 
     if not pending:
         return 0
@@ -571,8 +582,8 @@ def cmd_palettes(paths: dict[str, Path]) -> int:
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         futures = [
-            pool.submit(fetch_one_palette, paths, installed_dirs, key, slug, repo)
-            for key, slug, repo in pending
+            pool.submit(fetch_resolved_palette, key, url, local, cache_path)
+            for key, url, local, cache_path in pending
         ]
         for fut in concurrent.futures.as_completed(futures):
             try:

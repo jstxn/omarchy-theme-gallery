@@ -63,12 +63,13 @@ Rectangle {
         return Model.isFavorite(gallery ? gallery.favorites : [], slug)
     }
 
-    function paletteFor(item) {
-        return Model.paletteFor(gallery ? gallery.themePalettes : ({}), item)
-    }
-
     function focusList() {
         themes.forceActiveFocus()
+    }
+
+    function closePopup() {
+        if (accents.popup.opened)
+            accents.popup.close()
     }
 
     function prepareForOpen(options) {
@@ -81,8 +82,7 @@ Rectangle {
         } else {
             search.text = ""
         }
-        if (accents.popup.opened)
-            accents.popup.close()
+        closePopup()
         Qt.callLater(function() { themes.forceActiveFocus() })
     }
 
@@ -212,6 +212,13 @@ Rectangle {
         onActivated: solidBackground.toggle()
     }
 
+    component PlainLabel: Label {
+        textFormat: Text.PlainText
+        font.family: root.fontFamily
+        font.pixelSize: root.fontPixelSize
+        color: root.foreground
+    }
+
     component SquareButton: Button {
         id: button
         property bool framed: true
@@ -285,21 +292,9 @@ Rectangle {
         required property string label
         property string hex
         spacing: 6
-        Label {
-            text: chip.label
-            textFormat: Text.PlainText
-            color: root.muted
-            font.family: root.fontFamily
-            font.pixelSize: root.fontPixelSize
-        }
+        PlainLabel { text: chip.label; color: root.muted }
         ColorBox { color: chip.hex || "transparent" }
-        Label {
-            text: chip.hex || qsTr("Unknown")
-            textFormat: Text.PlainText
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: root.fontPixelSize
-        }
+        PlainLabel { text: chip.hex || qsTr("Unknown") }
     }
 
     component Divider: Rectangle {
@@ -321,22 +316,17 @@ Rectangle {
             border.width: 1
             border.color: root.border
             anchors.verticalCenter: parent.verticalCenter
-            Text {
+            PlainLabel {
                 id: keyLabel
                 anchors.centerIn: parent
                 text: hint.keys
-                textFormat: Text.PlainText
-                color: root.foreground
-                font.family: root.fontFamily
                 font.pixelSize: 10
             }
         }
-        Text {
+        PlainLabel {
             anchors.verticalCenter: parent.verticalCenter
             text: hint.label
-            textFormat: Text.PlainText
             color: root.muted
-            font.family: root.fontFamily
             font.pixelSize: 11
         }
     }
@@ -352,440 +342,403 @@ Rectangle {
             Layout.fillHeight: true
             spacing: 10
 
-        Rectangle {
-            Layout.preferredWidth: 262
-            Layout.minimumWidth: 216
-            Layout.fillHeight: true
-            color: root.color
-            radius: root.smallRadius
-            border.width: 1
-            border.color: root.border
+            Rectangle {
+                Layout.preferredWidth: 262
+                Layout.minimumWidth: 216
+                Layout.fillHeight: true
+                color: root.color
+                radius: root.smallRadius
+                border.width: 1
+                border.color: root.border
 
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 8
-                spacing: 6
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    spacing: 6
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 24
-                    Label {
+                    RowLayout {
                         Layout.fillWidth: true
-                        text: qsTr("Themes")
-                        textFormat: Text.PlainText
-                        color: root.foreground
-                        font.family: root.fontFamily
-                        font.pixelSize: 14
-                        font.bold: true
+                        Layout.preferredHeight: 24
+                        PlainLabel {
+                            Layout.fillWidth: true
+                            text: qsTr("Themes")
+                            font.pixelSize: 14
+                            font.bold: true
+                        }
+                        PlainLabel {
+                            text: root.gallery && root.gallery.paletteLoading ? qsTr("Loading colors…")
+                                  : qsTr("%n theme(s)", "", root.matches.length)
+                            color: root.muted
+                        }
                     }
-                    Label {
-                        text: root.gallery && root.gallery.paletteLoading ? qsTr("Loading colors…")
-                              : qsTr("%n theme(s)", "", root.matches.length)
-                        textFormat: Text.PlainText
-                        color: root.muted
-                        font.family: root.fontFamily
-                        font.pixelSize: root.fontPixelSize
-                    }
-                }
 
-                TextField {
-                    id: search
-                    objectName: "search-input"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 30
-                    padding: 6
-                    leftPadding: 8
-                    font.family: root.fontFamily
-                    font.pixelSize: root.fontPixelSize
-                    color: root.foreground
-                    placeholderTextColor: root.muted
-                    selectionColor: root.accent
-                    selectedTextColor: root.color
-                    placeholderText: qsTr("Search themes")
-                    selectByMouse: true
-                    background: Rectangle {
-                        radius: root.smallRadius
-                        color: root.recessed
-                        border.width: 1
-                        border.color: search.activeFocus ? root.accent : root.border
-                    }
-                    Keys.onDownPressed: { themes.forceActiveFocus(); root.moveSelection(1) }
-                    Keys.onUpPressed: { themes.forceActiveFocus(); root.moveSelection(-1) }
-                    onAccepted: root.applySelected()
-                    Accessible.name: qsTr("Search themes")
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-                    FilterButton { text: qsTr("All"); value: "all" }
-                    FilterButton { text: qsTr("Installed"); value: "installed" }
-                    FilterButton { objectName: "favorites-filter"; text: qsTr("Favorites"); value: "favorites" }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Label {
-                        text: qsTr("Accent")
-                        textFormat: Text.PlainText
-                        color: root.muted
-                        font.family: root.fontFamily
-                        font.pixelSize: root.fontPixelSize
-                    }
-                    ComboBox {
-                        id: accents
-                        objectName: "accent-filter"
+                    TextField {
+                        id: search
+                        objectName: "search-input"
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 28
-                        model: root.accentOptions
-                        textRole: "name"
-                        valueRole: "key"
-                        font.family: root.fontFamily
-                        font.pixelSize: 11
-                        Accessible.name: qsTr("Accent color")
-                        onActivated: {
-                            root.accentFilter = currentValue
-                            root.selectedKey = ""
-                            themes.positionViewAtBeginning()
-                            themes.forceActiveFocus()
-                        }
-
-                        contentItem: RowLayout {
-                            spacing: 6
-                            ColorBox { color: root.accentOptions[accents.currentIndex] ? root.accentOptions[accents.currentIndex].swatch : "transparent" }
-                            Label {
-                                Layout.fillWidth: true
-                                text: accents.displayText
-                                textFormat: Text.PlainText
-                                color: root.foreground
-                                font: accents.font
-                            }
-                        }
-                        rightPadding: 22
+                        Layout.preferredHeight: 30
+                        padding: 6
                         leftPadding: 8
-
-                        indicator: Text {
-                            x: accents.width - width - 8
-                            y: (accents.height - height) / 2
-                            text: "▾"
-                            textFormat: Text.PlainText
-                            color: root.foreground
-                        }
-
+                        font.family: root.fontFamily
+                        font.pixelSize: root.fontPixelSize
+                        color: root.foreground
+                        placeholderTextColor: root.muted
+                        selectionColor: root.accent
+                        selectedTextColor: root.color
+                        placeholderText: qsTr("Search themes")
+                        selectByMouse: true
                         background: Rectangle {
                             radius: root.smallRadius
-                            color: accents.down ? root.hover : root.recessed
+                            color: root.recessed
                             border.width: 1
-                            border.color: accents.activeFocus ? root.accent : root.border
+                            border.color: search.activeFocus ? root.accent : root.border
+                        }
+                        Keys.onDownPressed: { themes.forceActiveFocus(); root.moveSelection(1) }
+                        Keys.onUpPressed: { themes.forceActiveFocus(); root.moveSelection(-1) }
+                        onAccepted: root.applySelected()
+                        Accessible.name: qsTr("Search themes")
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        FilterButton { text: qsTr("All"); value: "all" }
+                        FilterButton { text: qsTr("Installed"); value: "installed" }
+                        FilterButton { objectName: "favorites-filter"; text: qsTr("Favorites"); value: "favorites" }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        PlainLabel { text: qsTr("Accent"); color: root.muted }
+                        ComboBox {
+                            id: accents
+                            objectName: "accent-filter"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 28
+                            model: root.accentOptions
+                            textRole: "name"
+                            valueRole: "key"
+                            font.family: root.fontFamily
+                            font.pixelSize: 11
+                            Accessible.name: qsTr("Accent color")
+                            onActivated: {
+                                root.accentFilter = currentValue
+                                root.selectedKey = ""
+                                themes.positionViewAtBeginning()
+                                themes.forceActiveFocus()
+                            }
+
+                            contentItem: RowLayout {
+                                spacing: 6
+                                ColorBox { color: root.accentOptions[accents.currentIndex] ? root.accentOptions[accents.currentIndex].swatch : "transparent" }
+                                PlainLabel {
+                                    Layout.fillWidth: true
+                                    text: accents.displayText
+                                    font: accents.font
+                                }
+                            }
+                            rightPadding: 22
+                            leftPadding: 8
+
+                            indicator: PlainLabel {
+                                x: accents.width - width - 8
+                                y: (accents.height - height) / 2
+                                text: "▾"
+                            }
+
+                            background: Rectangle {
+                                radius: root.smallRadius
+                                color: accents.down ? root.hover : root.recessed
+                                border.width: 1
+                                border.color: accents.activeFocus ? root.accent : root.border
+                            }
+
+                            delegate: ItemDelegate {
+                                id: swatchOption
+                                required property var modelData
+                                required property int index
+                                objectName: "accent-option-" + modelData.key
+                                width: accents.popup.availableWidth
+                                height: 26
+                                leftPadding: 8
+                                rightPadding: 8
+                                topPadding: 0
+                                bottomPadding: 0
+                                highlighted: accents.highlightedIndex === index
+                                readonly property bool emphasized: highlighted || hovered
+                                hoverEnabled: true
+                                Accessible.name: modelData.name
+                                contentItem: RowLayout {
+                                    spacing: 6
+                                    ColorBox { color: swatchOption.modelData.swatch }
+                                    PlainLabel {
+                                        Layout.fillWidth: true
+                                        text: swatchOption.modelData.name
+                                        color: swatchOption.emphasized ? root.accent : root.foreground
+                                        font: accents.font
+                                    }
+                                }
+                                background: Rectangle {
+                                    color: swatchOption.emphasized ? root.selectedFill : "transparent"
+                                }
+                            }
+
+                            popup: Popup {
+                                y: accents.height + 2
+                                width: accents.width
+                                padding: 1
+                                onOpened: if (root.gallery) root.gallery.loadAccentColors()
+                                background: Rectangle {
+                                    radius: root.smallRadius
+                                    color: root.recessed
+                                    border.width: 1
+                                    border.color: root.border
+                                }
+                                contentItem: ListView {
+                                    implicitHeight: contentHeight
+                                    model: accents.popup.visible ? accents.delegateModel : null
+                                    currentIndex: accents.highlightedIndex
+                                    clip: true
+                                }
+                            }
+                        }
+                    }
+
+                    Divider {}
+
+                    ListView {
+                        id: themes
+                        objectName: "theme-list"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        model: root.matches
+                        clip: true
+                        reuseItems: true
+                        focus: true
+                        activeFocusOnTab: true
+                        keyNavigationEnabled: false
+                        Accessible.name: qsTr("Theme list")
+                        Keys.onDownPressed: root.moveSelection(1)
+                        Keys.onUpPressed: root.moveSelection(-1)
+                        Keys.onRightPressed: root.moveSelection(1)
+                        Keys.onLeftPressed: root.moveSelection(-1)
+                        ScrollBar.vertical: ScrollBar {
+                            policy: ScrollBar.AsNeeded
+                            padding: 0
+                            width: 4
+                            contentItem: Rectangle { implicitWidth: 4; color: root.border }
                         }
 
                         delegate: ItemDelegate {
-                            id: swatchOption
+                            id: row
                             required property var modelData
-                            required property int index
-                            objectName: "accent-option-" + modelData.key
-                            width: accents.popup.availableWidth
-                            height: 26
+                            width: themes.width - 5
+                            height: root.themeRowHeight
                             leftPadding: 8
                             rightPadding: 8
                             topPadding: 0
                             bottomPadding: 0
-                            highlighted: accents.highlightedIndex === index
-                            readonly property bool emphasized: highlighted || hovered
                             hoverEnabled: true
-                            Accessible.name: modelData.name
+                            highlighted: !!root.selected && root.selected.key === modelData.key
+                            Accessible.name: modelData.installed ? qsTr("%1, installed").arg(modelData.name)
+                                                                 : modelData.name
+                            onClicked: { root.selectedKey = modelData.key; themes.forceActiveFocus() }
+                            background: Rectangle {
+                                color: row.highlighted ? root.selectedFill : row.hovered ? root.hover : "transparent"
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    width: 2
+                                    color: root.accent
+                                    visible: row.highlighted
+                                }
+                            }
                             contentItem: RowLayout {
                                 spacing: 6
-                                ColorBox { color: swatchOption.modelData.swatch }
-                                Label {
+                                PlainLabel {
                                     Layout.fillWidth: true
-                                    text: swatchOption.modelData.name
-                                    textFormat: Text.PlainText
-                                    color: swatchOption.emphasized ? root.accent : root.foreground
-                                    font: accents.font
+                                    text: row.modelData.name
+                                    elide: Text.ElideRight
+                                    color: row.highlighted ? root.accent : root.foreground
                                 }
-                            }
-                            background: Rectangle {
-                                color: swatchOption.emphasized ? root.selectedFill : "transparent"
-                            }
-                        }
-
-                        popup: Popup {
-                            y: accents.height + 2
-                            width: accents.width
-                            padding: 1
-                            onOpened: if (root.gallery) root.gallery.loadAccentColors()
-                            background: Rectangle {
-                                radius: root.smallRadius
-                                color: root.recessed
-                                border.width: 1
-                                border.color: root.border
-                            }
-                            contentItem: ListView {
-                                implicitHeight: contentHeight
-                                model: accents.popup.visible ? accents.delegateModel : null
-                                currentIndex: accents.highlightedIndex
-                                clip: true
-                            }
-                        }
-                    }
-                }
-
-                Divider {}
-
-                ListView {
-                    id: themes
-                    objectName: "theme-list"
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    model: root.matches
-                    clip: true
-                    reuseItems: true
-                    focus: true
-                    activeFocusOnTab: true
-                    keyNavigationEnabled: false
-                    Accessible.name: qsTr("Theme list")
-                    Keys.onDownPressed: root.moveSelection(1)
-                    Keys.onUpPressed: root.moveSelection(-1)
-                    Keys.onRightPressed: root.moveSelection(1)
-                    Keys.onLeftPressed: root.moveSelection(-1)
-                    ScrollBar.vertical: ScrollBar {
-                        policy: ScrollBar.AsNeeded
-                        padding: 0
-                        width: 4
-                        contentItem: Rectangle { implicitWidth: 4; color: root.border }
-                    }
-
-                    delegate: ItemDelegate {
-                        id: row
-                        required property var modelData
-                        width: themes.width - 5
-                        height: root.themeRowHeight
-                        leftPadding: 8
-                        rightPadding: 8
-                        topPadding: 0
-                        bottomPadding: 0
-                        hoverEnabled: true
-                        highlighted: !!root.selected && root.selected.key === modelData.key
-                        Accessible.name: modelData.installed ? qsTr("%1, installed").arg(modelData.name)
-                                                             : modelData.name
-                        onClicked: { root.selectedKey = modelData.key; themes.forceActiveFocus() }
-                        background: Rectangle {
-                            color: row.highlighted ? root.selectedFill : row.hovered ? root.hover : "transparent"
-                            Rectangle {
-                                anchors.left: parent.left
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                width: 2
-                                color: root.accent
-                                visible: row.highlighted
-                            }
-                        }
-                        contentItem: RowLayout {
-                            spacing: 6
-                            Label {
-                                Layout.fillWidth: true
-                                text: row.modelData.name
-                                textFormat: Text.PlainText
-                                elide: Text.ElideRight
-                                font.family: root.fontFamily
-                                font.pixelSize: root.fontPixelSize
-                                color: row.highlighted ? root.accent : root.foreground
-                            }
-                            Label {
-                                objectName: "installed-mark-" + row.modelData.key
-                                visible: !!row.modelData.installed
-                                text: "✓"
-                                textFormat: Text.PlainText
-                                font.family: root.fontFamily
-                                font.pixelSize: root.fontPixelSize
-                                color: root.accent
-                                Accessible.ignored: true
-                            }
-                            Item {
-                                Layout.preferredWidth: 28
-                                Layout.fillHeight: true
-                                FavoriteButton {
-                                    objectName: "row-favorite-" + row.modelData.slug
-                                    anchors.fill: parent
-                                    themeSlug: row.modelData.slug
-                                    framed: false
-                                    focusPolicy: Qt.NoFocus
-                                    visible: row.highlighted || row.hovered || hovered
+                                PlainLabel {
+                                    objectName: "installed-mark-" + row.modelData.key
+                                    visible: !!row.modelData.installed
+                                    text: "✓"
+                                    color: root.accent
+                                    Accessible.ignored: true
+                                }
+                                Item {
+                                    Layout.preferredWidth: 28
+                                    Layout.fillHeight: true
+                                    FavoriteButton {
+                                        objectName: "row-favorite-" + row.modelData.slug
+                                        anchors.fill: parent
+                                        themeSlug: row.modelData.slug
+                                        framed: false
+                                        focusPolicy: Qt.NoFocus
+                                        visible: row.highlighted || row.hovered || hovered
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 6
-
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 32
-                spacing: 10
-                Label {
-                    objectName: "preview-title"
-                    Layout.fillWidth: true
-                    text: root.selected ? root.selected.name
-                          : root.themeFilter === "favorites" && !root.query ? qsTr("No favorites yet")
-                          : qsTr("No matching themes")
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    color: root.foreground
-                    font.family: root.fontFamily
-                    font.pixelSize: 16
-                    font.bold: true
-                }
-                Label {
-                    text: !root.selected ? "" : root.isCurrentTheme ? qsTr("Current theme")
-                          : root.selected.installed ? qsTr("Installed") : qsTr("Community")
-                    textFormat: Text.PlainText
-                    color: root.muted
-                    font.family: root.fontFamily
-                    font.pixelSize: root.fontPixelSize
-                }
-                SquareButton {
-                    text: root.gallery && root.gallery.refreshing ? qsTr("Refreshing…") : qsTr("Refresh")
-                    enabled: !!root.gallery && !root.gallery.refreshing && !root.gallery.busy
-                    onClicked: if (root.gallery) root.gallery.reload()
-                }
-            }
-
-            Rectangle {
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: root.recessed
-                radius: root.smallRadius
-                border.width: 1
-                border.color: root.border
-                clip: true
-                Image {
-                    id: previewImage
-                    anchors.fill: parent
-                    anchors.margins: 1
-                    source: root.gallery ? root.gallery.preview : ""
-                    sourceSize.width: Math.min(1600, Math.max(1, parent.width * Screen.devicePixelRatio))
-                    asynchronous: true
-                    fillMode: Image.PreserveAspectFit
-                    Accessible.name: qsTr("Theme preview")
-                }
-                Label {
-                    anchors.centerIn: parent
-                    visible: root.selected !== null && previewImage.status !== Image.Ready
-                    text: (root.gallery && root.gallery.previewLoading) || previewImage.status === Image.Loading
-                          ? qsTr("Loading preview…")
-                          : qsTr("Preview unavailable")
-                    textFormat: Text.PlainText
-                    color: root.muted
-                    font.family: root.fontFamily
-                    font.pixelSize: root.fontPixelSize
-                }
-            }
+                spacing: 6
 
-            RowLayout {
-                Layout.fillWidth: true
-                visible: !!root.selected
-                spacing: 18
-                PaletteChip {
-                    objectName: "preview-accent"
-                    label: qsTr("Accent")
-                    hex: root.selectedPalette.accent || ""
-                }
-                PaletteChip {
-                    objectName: "preview-background"
-                    label: qsTr("Background")
-                    hex: root.selectedPalette.background || ""
-                }
-                Item { Layout.fillWidth: true }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 30
-                Label {
-                    objectName: "status-label"
+                RowLayout {
                     Layout.fillWidth: true
-                    text: root.gallery
-                          ? (root.gallery.status || (root.gallery.refreshing ? qsTr("Checking the official gallery…") : ""))
-                          : ""
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    color: root.muted
-                    font.family: root.fontFamily
-                    font.pixelSize: root.fontPixelSize
+                    Layout.preferredHeight: 32
+                    spacing: 10
+                    PlainLabel {
+                        objectName: "preview-title"
+                        Layout.fillWidth: true
+                        text: root.selected ? root.selected.name
+                              : root.themeFilter === "favorites" && !root.query ? qsTr("No favorites yet")
+                              : qsTr("No matching themes")
+                        elide: Text.ElideRight
+                        font.pixelSize: 16
+                        font.bold: true
+                    }
+                    PlainLabel {
+                        text: !root.selected ? "" : root.isCurrentTheme ? qsTr("Current theme")
+                              : root.selected.installed ? qsTr("Installed") : qsTr("Community")
+                        color: root.muted
+                    }
+                    SquareButton {
+                        text: root.gallery && root.gallery.refreshing ? qsTr("Refreshing…") : qsTr("Refresh")
+                        enabled: !!root.gallery && !root.gallery.refreshing && !root.gallery.busy
+                        onClicked: if (root.gallery) root.gallery.reload()
+                    }
                 }
-                CheckBox {
-                    id: solidBackground
-                    objectName: "solid-background"
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    color: root.recessed
+                    radius: root.smallRadius
+                    border.width: 1
+                    border.color: root.border
+                    clip: true
+                    Image {
+                        id: previewImage
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        source: root.gallery ? root.gallery.preview : ""
+                        sourceSize.width: Math.min(1600, Math.max(1, parent.width * Screen.devicePixelRatio))
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectFit
+                        Accessible.name: qsTr("Theme preview")
+                    }
+                    PlainLabel {
+                        anchors.centerIn: parent
+                        visible: root.selected !== null && previewImage.status !== Image.Ready
+                        text: (root.gallery && root.gallery.previewLoading) || previewImage.status === Image.Loading
+                              ? qsTr("Loading preview…")
+                              : qsTr("Preview unavailable")
+                        color: root.muted
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
                     visible: !!root.selected
-                    enabled: !!root.gallery && !root.gallery.busy
-                             && (!!root.selectedPalette.background || root.usesSolidBackground)
-                    checked: root.usesSolidBackground
-                    text: qsTr("Solid background")
-                    font.family: root.fontFamily
-                    font.pixelSize: root.fontPixelSize
-                    focusPolicy: Qt.TabFocus
-                    hoverEnabled: true
-                    spacing: 6
-                    padding: 4
-                    indicator: Rectangle {
-                        implicitWidth: 13
-                        implicitHeight: 13
-                        radius: Math.min(2, root.smallRadius)
-                        x: solidBackground.leftPadding
-                        y: (solidBackground.height - height) / 2
-                        border.width: 1
-                        border.color: solidBackground.enabled && (solidBackground.checked
-                                      || solidBackground.hovered || solidBackground.activeFocus)
-                                      ? root.accent : root.border
-                        color: solidBackground.checked ? root.selectedFill : "transparent"
-                        Text {
-                            anchors.centerIn: parent
-                            text: "✓"
-                            textFormat: Text.PlainText
-                            visible: solidBackground.checked
-                            color: solidBackground.enabled ? root.accent : root.muted
-                            font.pixelSize: 11
+                    spacing: 18
+                    PaletteChip {
+                        objectName: "preview-accent"
+                        label: qsTr("Accent")
+                        hex: root.selectedPalette.accent || ""
+                    }
+                    PaletteChip {
+                        objectName: "preview-background"
+                        label: qsTr("Background")
+                        hex: root.selectedPalette.background || ""
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 30
+                    PlainLabel {
+                        objectName: "status-label"
+                        Layout.fillWidth: true
+                        text: root.gallery
+                              ? (root.gallery.status || (root.gallery.refreshing ? qsTr("Checking the official gallery…") : ""))
+                              : ""
+                        elide: Text.ElideRight
+                        color: root.muted
+                    }
+                    CheckBox {
+                        id: solidBackground
+                        objectName: "solid-background"
+                        visible: !!root.selected
+                        enabled: !!root.gallery && !root.gallery.busy
+                                 && (!!root.selectedPalette.background || root.usesSolidBackground)
+                        checked: root.usesSolidBackground
+                        text: qsTr("Solid background")
+                        font.family: root.fontFamily
+                        font.pixelSize: root.fontPixelSize
+                        focusPolicy: Qt.TabFocus
+                        hoverEnabled: true
+                        spacing: 6
+                        padding: 4
+                        indicator: Rectangle {
+                            implicitWidth: 13
+                            implicitHeight: 13
+                            radius: Math.min(2, root.smallRadius)
+                            x: solidBackground.leftPadding
+                            y: (solidBackground.height - height) / 2
+                            border.width: 1
+                            border.color: solidBackground.enabled && (solidBackground.checked
+                                          || solidBackground.hovered || solidBackground.activeFocus)
+                                          ? root.accent : root.border
+                            color: solidBackground.checked ? root.selectedFill : "transparent"
+                            PlainLabel {
+                                anchors.centerIn: parent
+                                text: "✓"
+                                visible: solidBackground.checked
+                                color: solidBackground.enabled ? root.accent : root.muted
+                                font.pixelSize: 11
+                            }
                         }
+                        contentItem: PlainLabel {
+                            leftPadding: solidBackground.indicator.width + solidBackground.spacing
+                            text: solidBackground.text
+                            font: solidBackground.font
+                            color: solidBackground.enabled ? root.foreground : root.muted
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        ToolTip.text: root.selectedPalette.background
+                                      ? qsTr("Use the theme’s background color as wallpaper (B)")
+                                      : qsTr("No background color is available for this theme")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
                     }
-                    contentItem: Text {
-                        leftPadding: solidBackground.indicator.width + solidBackground.spacing
-                        text: solidBackground.text
-                        textFormat: Text.PlainText
-                        font: solidBackground.font
-                        color: solidBackground.enabled ? root.foreground : root.muted
-                        verticalAlignment: Text.AlignVCenter
+                    FavoriteButton {
+                        objectName: "selected-favorite"
+                        themeSlug: root.selected ? root.selected.slug : ""
+                        visible: !!root.selected
                     }
-                    ToolTip.text: root.selectedPalette.background
-                                  ? qsTr("Use the theme’s background color as wallpaper (B)")
-                                  : qsTr("No background color is available for this theme")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                }
-                FavoriteButton {
-                    objectName: "selected-favorite"
-                    themeSlug: root.selected ? root.selected.slug : ""
-                    visible: !!root.selected
-                }
-                SquareButton {
-                    objectName: "apply-theme"
-                    text: root.isCurrentTheme
-                          ? (solidBackground.checked !== root.usesSolidBackground
-                             ? qsTr("Apply background") : qsTr("Current theme"))
-                          : root.selected && root.selected.installed ? qsTr("Apply theme") : qsTr("Install and apply")
-                    highlighted: true
-                    enabled: root.canApply
-                    onClicked: root.applySelected()
+                    SquareButton {
+                        objectName: "apply-theme"
+                        text: root.isCurrentTheme
+                              ? (solidBackground.checked !== root.usesSolidBackground
+                                 ? qsTr("Apply background") : qsTr("Current theme"))
+                              : root.selected && root.selected.installed ? qsTr("Apply theme") : qsTr("Install and apply")
+                        highlighted: true
+                        enabled: root.canApply
+                        onClicked: root.applySelected()
+                    }
                 }
             }
-        }
         }
 
         Rectangle {
