@@ -207,8 +207,10 @@ Item {
             compare(host.gallery.favorites, ["archwave"])
             compare(host.view.selectedKey, "")
             compare(host.gallery.requests, [])
+            // Starred rows keep their filled star visible after hover leaves.
             mouseMove(host.view, 2, 2)
-            tryVerify(function() { return !rowStar.visible })
+            verify(rowStar.visible)
+            compare(rowStar.text, "★")
 
             var filter = findItem(host.view, "favorites-filter")
             var list = findItem(host.view, "theme-list")

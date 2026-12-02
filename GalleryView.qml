@@ -242,6 +242,7 @@ Rectangle {
         background: Rectangle {
             radius: root.smallRadius
             color: button.down ? root.tint(root.accent, 0.24)
+                   : !button.framed ? (button.hovered ? root.hover : "transparent")
                    : button.checked || button.highlighted ? root.selectedFill
                    : button.hovered || button.activeFocus ? root.hover : "transparent"
             border.width: 1
@@ -579,7 +580,7 @@ Rectangle {
                                         themeSlug: row.modelData.slug
                                         framed: false
                                         focusPolicy: Qt.NoFocus
-                                        visible: row.highlighted || row.hovered || hovered
+                                        visible: starred || row.highlighted || row.hovered || hovered
                                     }
                                 }
                             }
