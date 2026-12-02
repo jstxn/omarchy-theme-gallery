@@ -2,7 +2,7 @@
 
 Browse your installed Omarchy themes and the [community gallery](https://omarchy.org/themes/) from a fast, keyboard-first overlay. Preview themes, filter by accent color or favorites, optionally use a solid background wallpaper, and press Enter to apply or install.
 
-![Theme Gallery main view showing Juniper preview, hex swatches, and shortcuts footer](docs/screenshot.png)
+![Theme Gallery main view showing Tokyo Night preview, hex swatches, and shortcuts footer](docs/screenshot.png)
 
 Runs directly inside `omarchy-shell` with zero compilation and follows your active Omarchy theme and window rounding live.
 
@@ -74,13 +74,13 @@ Use `"appearance.theme"` with `"label": "Theme"`, `"description": "Theme Gallery
 
 Pick any color family (including **Neutral** for monochrome palettes) and inspect exact accent and background hex values before installing.
 
-![Filtering themes by accent color family with swatch dropdown open](docs/screenshot-accent.png)
+![Filtering themes by accent color family with swatch dropdown open over Everforest preview](docs/screenshot-accent.png)
 
 ### Favorites, solid backgrounds, and live theming
 
 Star themes with **F** to keep a personal shortlist, toggle **Solid background** (**B**) to use a theme's background color as wallpaper (skipping wallpaper downloads on community installs), and watch the overlay adapt to your active Omarchy theme automatically.
 
-![Favorites filter with Solid background checked on a warm Amber Dusk theme](docs/screenshot-solid.png)
+![Favorites filter with Solid background checked on a warm Ristretto theme](docs/screenshot-solid.png)
 
 ## Keyboard shortcuts
 
