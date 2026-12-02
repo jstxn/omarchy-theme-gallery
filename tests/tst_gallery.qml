@@ -329,6 +329,43 @@ Item {
             verify(findItem(host.view, "section-header-favorites") === null)
         }
 
+        function test_unfavoriteMovesSelectionToItemAbove() {
+            var host = createHost()
+            var many = [
+                { key: "amber",   slug: "amber",   name: "Amber",   installed: false, solidBackground: false },
+                { key: "basalt",  slug: "basalt",  name: "Basalt",  installed: false, solidBackground: false },
+                { key: "cedar",   slug: "cedar",   name: "Cedar",   installed: false, solidBackground: false }
+            ]
+            for (var i = 0; i < 40; i++) {
+                var id = "item-" + (i < 10 ? "0" + i : i)
+                many.push({ key: id, slug: id, name: "Item " + i, installed: false, solidBackground: false })
+            }
+            many.push({ key: "zebra", slug: "zebra", name: "Zebra", installed: false, solidBackground: false })
+            host.gallery.entries = many
+            host.gallery.favorites = ["amber", "cedar", "zebra"]
+            waitForRendering(host)
+
+            // Order: [amber, cedar, zebra, basalt, item-00, ...]
+            // Select zebra (idx 2) and unfavorite via F -> selection moves to cedar (item above), not bottom of list.
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            compare(host.view.selected.key, "zebra")
+            keyClick(Qt.Key_F)
+            compare(host.view.selected.key, "cedar")
+            compare(host.gallery.favorites, ["amber", "cedar"])
+
+            // Unfavorite amber (idx 0) -> selection moves to cedar (next remaining item at top).
+            keyClick(Qt.Key_Up)
+            compare(host.view.selected.key, "amber")
+            keyClick(Qt.Key_F)
+            compare(host.view.selected.key, "cedar")
+
+            // Unfavorite last remaining favorite (cedar, idx 0) -> selection moves to top of ALL THEMES (amber).
+            keyClick(Qt.Key_F)
+            compare(host.gallery.favorites, [])
+            compare(host.view.selected.key, "amber")
+        }
+
         function test_escapeClearsSearchThenClosesUnlessBusy() {
             var host = createHost()
             keyClick(Qt.Key_F, Qt.ControlModifier)

@@ -188,6 +188,31 @@ Rectangle {
             gallery.apply(selected.key, solidBackground.checked)
     }
 
+    function toggleFavoriteSlug(slug) {
+        if (!slug || !gallery)
+            return
+        const unfavoritingSelected = isFavorite(slug) && !!selected && selected.slug === slug
+        if (unfavoritingSelected) {
+            const idx = Model.indexOfKey(matches, selected.key)
+            if (idx > 0)
+                selectedKey = matches[idx - 1].key
+            else if (matches.length > 1)
+                selectedKey = matches[1].key
+            else
+                selectedKey = ""
+        } else if (!selectedKey && selected) {
+            selectedKey = selected.key
+        }
+        gallery.toggleFavorite(slug)
+        if (unfavoritingSelected && selectedKey) {
+            Qt.callLater(function() {
+                const nextIdx = Model.indexOfKey(matches, selectedKey)
+                if (nextIdx >= 0)
+                    themes.positionViewAtIndex(nextIdx, ListView.Contain)
+            })
+        }
+    }
+
     function handleEscape() {
         if (accents.popup.opened) {
             accents.popup.close()
@@ -230,7 +255,7 @@ Rectangle {
         context: Qt.WindowShortcut
         enabled: root.shortcutsEnabled && themes.activeFocus && !!root.selected
         autoRepeat: false
-        onActivated: if (root.gallery) root.gallery.toggleFavorite(root.selected.slug)
+        onActivated: root.toggleFavoriteSlug(root.selected.slug)
     }
     Shortcut {
         sequence: "B"
@@ -294,12 +319,7 @@ Rectangle {
         ToolTip.text: Accessible.name
         ToolTip.visible: hovered && enabled
         ToolTip.delay: 500
-        onClicked: {
-            if (!root.selectedKey && root.selected)
-                root.selectedKey = root.selected.key
-            if (root.gallery)
-                root.gallery.toggleFavorite(themeSlug)
-        }
+        onClicked: root.toggleFavoriteSlug(themeSlug)
     }
 
     component FilterButton: SquareButton {
