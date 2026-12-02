@@ -64,7 +64,7 @@ o.bind("SUPER + SHIFT + T", "Theme Gallery", "omarchy-shell jstxn.theme-gallery 
 }
 ```
 
-Use `"appearance.theme"` with `"aliases": ["theme", "themes", "theme gallery", "gallery"]` instead to replace the stock picker while keeping its icon, title, and search terms.
+Use `"appearance.theme"` with `"label": "Theme"`, `"description": "Theme Gallery"`, and `"aliases": ["theme", "themes", "theme gallery", "gallery"]` instead to replace the stock picker and keep it as the #1 result when searching `theme`.
 
 </details>
 

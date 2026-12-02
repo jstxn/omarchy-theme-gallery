@@ -300,9 +300,11 @@ class SetupMenuTests(unittest.TestCase):
             parsed["appearance.theme"]["action"],
             "omarchy-shell shell summon jstxn.theme-gallery '{}'",
         )
-        self.assertEqual(parsed["appearance.theme"]["label"], "Theme Gallery")
+        self.assertEqual(parsed["appearance.theme"]["label"], "Theme")
+        self.assertEqual(parsed["appearance.theme"]["description"], "Theme Gallery")
         self.assertTrue(parsed["appearance.theme"]["icon"])
         self.assertIn("theme", parsed["appearance.theme"]["aliases"])
+        self.assertIn("gallery", parsed["appearance.theme"]["aliases"])
 
         # 3. Restore leaves unrelated user entries and comments intact.
         res = self.run_setup("--restore")

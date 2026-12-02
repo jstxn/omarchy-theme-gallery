@@ -31,7 +31,8 @@ ADD_ENTRY = {
 }
 REPLACE_ENTRY = {
     "icon": "\U000f0e0c",
-    "label": "Theme Gallery",
+    "label": "Theme",
+    "description": "Theme Gallery",
     "aliases": ["theme", "themes", "theme gallery", "gallery"],
     "action": SUMMON_ACTION,
 }
