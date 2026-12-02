@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""Opt-in helper to wire Theme Gallery into ~/.config/omarchy/extensions/omarchy-menu.jsonc.
+
+Modes:
+  --add-menu-item        Add "Appearance -> Theme Gallery" alongside the built-in Theme picker.
+  --replace-theme-picker Replace "Appearance -> Theme" with Theme Gallery.
+  --restore              Remove Theme Gallery entries and restore the built-in Theme picker.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+PLUGIN_ID = "jstxn.theme-gallery"
+SUMMON_ACTION = f"omarchy-shell shell summon {PLUGIN_ID} '{{}}'"
+ADD_KEY = "appearance.theme-gallery"
+REPLACE_KEY = "appearance.theme"
+
+ADD_ENTRY = {
+    "icon": "\U000f0e0c",
+    "label": "Theme Gallery",
+    "aliases": ["theme gallery", "gallery"],
+    "action": SUMMON_ACTION,
+}
+REPLACE_ENTRY = {
+    "action": SUMMON_ACTION,
+}
+
+
+def strip_jsonc(raw: str) -> str:
+    """Strip // comments, /* */ comments, and trailing commas while preserving strings."""
+    out: list[str] = []
+    i = 0
+    n = len(raw)
+    in_string = False
+    while i < n:
+        ch = raw[i]
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(raw[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+        elif ch == "/" and i + 1 < n and raw[i + 1] == "/":
+            i += 2
+            while i < n and raw[i] != "\n":
+                i += 1
+        elif ch == "/" and i + 1 < n and raw[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (raw[i] == "*" and raw[i + 1] == "/"):
+                if raw[i] == "\n":
+                    out.append("\n")
+                i += 1
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+
+    text = "".join(out)
+    # Remove trailing commas before } or ] outside strings.
+    cleaned: list[str] = []
+    i = 0
+    n = len(text)
+    in_string = False
+    while i < n:
+        ch = text[i]
+        if in_string:
+            cleaned.append(ch)
+            if ch == "\\" and i + 1 < n:
+                cleaned.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == '"':
+            in_string = True
+            cleaned.append(ch)
+            i += 1
+            continue
+        if ch == ",":
+            j = i + 1
+            while j < n and text[j] in " \t\r\n":
+                j += 1
+            if j < n and text[j] in "}]":
+                i += 1
+                continue
+        cleaned.append(ch)
+        i += 1
+    return "".join(cleaned)
+
+
+def parse_jsonc(raw: str) -> dict:
+    stripped = strip_jsonc(raw).strip()
+    if not stripped:
+        return {}
+    parsed = json.loads(stripped)
+    if not isinstance(parsed, dict):
+        raise ValueError("omarchy-menu.jsonc root must be a JSON object")
+    return parsed
+
+
+def find_top_level_key_span(raw: str, target_key: str) -> tuple[int, int] | None:
+    """Return the line-aligned [start, end) character span of a top-level object property."""
+    i = 0
+    n = len(raw)
+    depth = 0
+    in_string = False
+    while i < n:
+        ch = raw[i]
+        if in_string:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and raw[i + 1] == "/":
+            while i < n and raw[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and raw[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (raw[i] == "*" and raw[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        if ch == "{":
+            depth += 1
+            i += 1
+            continue
+        if ch == "}":
+            depth -= 1
+            i += 1
+            continue
+        if depth == 1 and ch == '"':
+            key_start = i
+            j = i + 1
+            while j < n:
+                if raw[j] == "\\":
+                    j += 2
+                    continue
+                if raw[j] == '"':
+                    break
+                j += 1
+            if j >= n:
+                break
+            key_str = json.loads(raw[key_start : j + 1])
+            k = j + 1
+            while k < n and raw[k] in " \t\r\n":
+                k += 1
+            if k < n and raw[k] == ":":
+                val_end = scan_value_end(raw, k + 1)
+                if key_str == target_key:
+                    span_start = raw.rfind("\n", 0, key_start)
+                    span_start = 0 if span_start == -1 else span_start + 1
+                    span_end = val_end
+                    while span_end < n and raw[span_end] in " \t":
+                        span_end += 1
+                    if span_end < n and raw[span_end] == ",":
+                        span_end += 1
+                    while span_end < n and raw[span_end] in " \t\r":
+                        span_end += 1
+                    if span_end < n and raw[span_end] == "\n":
+                        span_end += 1
+                    return span_start, span_end
+                i = val_end
+                continue
+            i = j + 1
+            continue
+        i += 1
+    return None
+
+
+def scan_value_end(raw: str, pos: int) -> int:
+    n = len(raw)
+    i = pos
+    while i < n and raw[i] in " \t\r\n":
+        i += 1
+    if i >= n:
+        return n
+    if raw[i] in "{[":
+        stack = 0
+        in_string = False
+        while i < n:
+            ch = raw[i]
+            if in_string:
+                if ch == "\\":
+                    i += 2
+                    continue
+                if ch == '"':
+                    in_string = False
+                i += 1
+                continue
+            if ch == '"':
+                in_string = True
+                i += 1
+                continue
+            if ch == "/" and i + 1 < n and raw[i + 1] == "/":
+                while i < n and raw[i] != "\n":
+                    i += 1
+                continue
+            if ch == "/" and i + 1 < n and raw[i + 1] == "*":
+                i += 2
+                while i + 1 < n and not (raw[i] == "*" and raw[i + 1] == "/"):
+                    i += 1
+                i += 2
+                continue
+            if ch in "{[":
+                stack += 1
+            elif ch in "}]":
+                stack -= 1
+                if stack == 0:
+                    return i + 1
+            i += 1
+        return n
+    if raw[i] == '"':
+        i += 1
+        while i < n:
+            if raw[i] == "\\":
+                i += 2
+                continue
+            if raw[i] == '"':
+                return i + 1
+            i += 1
+        return n
+    while i < n and raw[i] not in ",}\r\n":
+        i += 1
+    return i
+
+
+def remove_key(raw: str, key: str) -> str:
+    span = find_top_level_key_span(raw, key)
+    if not span:
+        return raw
+    return raw[: span[0]] + raw[span[1] :]
+
+
+def upsert_key(raw: str, key: str, value: dict) -> str:
+    line = f'  {json.dumps(key)}: {json.dumps(value, ensure_ascii=False)},\n'
+    span = find_top_level_key_span(raw, key)
+    if span:
+        return raw[: span[0]] + line + raw[span[1] :]
+
+    close_idx = raw.rfind("}")
+    if close_idx == -1:
+        return "{\n" + line + "}\n"
+
+    prefix = raw[:close_idx]
+    suffix = raw[close_idx:]
+    # Ensure a preceding entry ends with a comma if one exists in the object.
+    if parse_jsonc(raw):
+        trimmed = prefix.rstrip()
+        if trimmed and trimmed[-1] not in "{,":
+            last_non_ws = len(trimmed) - 1
+            prefix = prefix[: last_non_ws + 1] + "," + prefix[last_non_ws + 1 :]
+    if prefix and not prefix.endswith("\n"):
+        prefix += "\n"
+    return prefix + line + suffix
+
+
+def is_gallery_action(entry: object) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    action = str(entry.get("action") or "")
+    return PLUGIN_ID in action or "omarchy-theme-gallery" in action
+
+
+def atomic_write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".omarchy-menu-", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="setup-menu",
+        description="Configure Theme Gallery in Omarchy's menu (opt-in).",
+    )
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--add-menu-item",
+        action="store_true",
+        help="Add 'Appearance -> Theme Gallery' alongside the stock Theme picker.",
+    )
+    mode.add_argument(
+        "--replace-theme-picker",
+        action="store_true",
+        help="Replace 'Appearance -> Theme' with Theme Gallery.",
+    )
+    mode.add_argument(
+        "--restore",
+        action="store_true",
+        help="Remove Theme Gallery menu entries and restore the stock Theme picker.",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path.home() / ".config/omarchy/extensions/omarchy-menu.jsonc",
+        help="Path to omarchy-menu.jsonc (default: ~/.config/omarchy/extensions/omarchy-menu.jsonc).",
+    )
+    parser.add_argument(
+        "--no-refresh",
+        action="store_true",
+        help="Skip running 'omarchy menu refresh' after updating the file.",
+    )
+    args = parser.parse_args(argv)
+
+    config_path: Path = args.config
+    raw = config_path.read_text(encoding="utf-8") if config_path.is_file() else "{\n}\n"
+    try:
+        parsed = parse_jsonc(raw)
+    except (json.JSONDecodeError, ValueError) as exc:
+        print(f"setup-menu: could not parse {config_path}: {exc}", file=sys.stderr)
+        return 1
+
+    updated = raw
+    if args.add_menu_item:
+        if is_gallery_action(parsed.get(REPLACE_KEY)):
+            updated = remove_key(updated, REPLACE_KEY)
+        updated = upsert_key(updated, ADD_KEY, ADD_ENTRY)
+        summary = "Added 'Appearance -> Theme Gallery' alongside the built-in Theme picker."
+    elif args.replace_theme_picker:
+        updated = remove_key(updated, ADD_KEY)
+        updated = upsert_key(updated, REPLACE_KEY, REPLACE_ENTRY)
+        summary = "Set 'Appearance -> Theme' to open Theme Gallery."
+    else:
+        updated = remove_key(updated, ADD_KEY)
+        if is_gallery_action(parsed.get(REPLACE_KEY)):
+            updated = remove_key(updated, REPLACE_KEY)
+        summary = "Restored the built-in Omarchy Theme picker."
+
+    # Validate result parses cleanly before writing.
+    try:
+        parse_jsonc(updated)
+    except (json.JSONDecodeError, ValueError) as exc:
+        print(f"setup-menu: refused to write invalid JSONC: {exc}", file=sys.stderr)
+        return 1
+
+    atomic_write(config_path, updated)
+    print(summary)
+
+    if not args.no_refresh:
+        omarchy = shutil.which("omarchy")
+        if omarchy:
+            proc = subprocess.run([omarchy, "menu", "refresh"], check=False)
+            if proc.returncode != 0:
+                print(
+                    "setup-menu: updated menu config, but 'omarchy menu refresh' failed; run it manually.",
+                    file=sys.stderr,
+                )
+                return proc.returncode
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

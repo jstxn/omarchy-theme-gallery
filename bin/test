@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+
+export PYTHONDONTWRITEBYTECODE=1
+
+if command -v omarchy-plugin-validate >/dev/null 2>&1; then
+    omarchy-plugin-validate "$project"
+fi
+
+python3 -m unittest discover -s "$project/tests" -v
+
+QT_QPA_PLATFORM=offscreen \
+QT_QUICK_BACKEND=software \
+QT_QUICK_CONTROLS_STYLE=Basic \
+    /usr/lib/qt6/bin/qmltestrunner -input "$project/tests/tst_gallery.qml"

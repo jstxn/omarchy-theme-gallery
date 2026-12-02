@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Unit and contract tests for Omarchy Theme Gallery shell plugin."""
+
+from __future__ import annotations
+
+import base64
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+HELPER_PATH = ROOT / "scripts" / "gallery-helper.py"
+SETUP_MENU_PATH = ROOT / "bin" / "setup-menu"
+
+
+def load_module(name: str, path: Path):
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+helper = load_module("gallery_helper", HELPER_PATH)
+setup_menu = load_module("setup_menu", SETUP_MENU_PATH)
+
+
+class GalleryHelperParsingTests(unittest.TestCase):
+    def test_parse_gallery_filters_non_github_and_unescapes_html(self):
+        sample = (
+            '<a href="https://github.com/user/omarchy-night-theme">'
+            '<img src="/assets/themes/night.webp" alt="Night &amp; Day theme screenshot"></a>'
+            '<a href="https://evil.invalid/repo">'
+            '<img src="/assets/themes/invalid.webp" alt="Evil"></a>'
+            '<a href="https://github.com/user/omarchy-night-theme">'
+            '<img src="/assets/themes/night.webp" alt="Duplicate"></a>'
+        )
+        rows = helper.parse_gallery(sample)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["slug"], "night")
+        self.assertEqual(rows[0]["name"], "Night & Day")
+        self.assertEqual(rows[0]["key"], "night")
+        self.assertTrue(rows[0]["remote"].endswith("/assets/themes/night.webp"))
+
+    def test_palette_parsing_and_accent_family(self):
+        palette = helper.effective_palette(
+            helper.read_palette(b"accent = '#F5C2e7'\nbg = \"#1e1e2e\"\n"),
+            {},
+        )
+        self.assertEqual(palette["accent"], "#F5C2E7")
+        self.assertEqual(palette["background"], "#1E1E2E")
+        self.assertEqual(palette["family"], "pink")
+        self.assertEqual(helper.accent_family("#727272"), "neutral")
+        self.assertEqual(helper.accent_family("#7FBBB3"), "teal")
+        self.assertEqual(helper.accent_family("not-a-color"), "")
+        self.assertEqual(
+            helper.palette_url("https://github.com/person/theme.git"),
+            "https://raw.githubusercontent.com/person/theme/HEAD/colors.toml",
+        )
+        self.assertEqual(helper.palette_url("https://evil.invalid/a/b"), "")
+
+    def test_solid_png_generation_produces_valid_16x16_png(self):
+        b64 = helper.make_solid_png_base64("#1E1E2E")
+        raw = base64.b64decode(b64)
+        self.assertTrue(raw.startswith(b"\x89PNG\r\n\x1a\n"))
+        # Width and height in IHDR chunk (bytes 16..24).
+        self.assertEqual(int.from_bytes(raw[16:20], "big"), 16)
+        self.assertEqual(int.from_bytes(raw[20:24], "big"), 16)
+        with self.assertRaises(ValueError):
+            helper.make_solid_png_base64("red")
+
+
+class GalleryHelperWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name) / "home"
+        self.stock = Path(self.tmp.name) / "stock-themes"
+        self.cache = self.home / ".cache"
+        self.config = self.home / ".config"
+        self.home.mkdir(parents=True)
+        self.stock.mkdir(parents=True)
+
+        # Create a stock theme with colors.toml and preview.png.
+        everforest = self.stock / "everforest"
+        everforest.mkdir(parents=True)
+        (everforest / "colors.toml").write_text(
+            'accent = "#7fbbb3"\nbackground = "#2d353b"\n', encoding="utf-8"
+        )
+        (everforest / "preview.png").write_bytes(
+            base64.b64decode(helper.make_solid_png_base64("#2D353B"))
+        )
+
+        # Mark active theme.
+        current = self.home / ".local/state/omarchy/current"
+        current.mkdir(parents=True)
+        (current / "theme.name").write_text("everforest\n", encoding="utf-8")
+
+        # Fake omarchy CLI recording invocations.
+        self.log_file = Path(self.tmp.name) / "omarchy.log"
+        self.fake_omarchy = Path(self.tmp.name) / "fake-omarchy"
+        self.fake_omarchy.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            f'printf "%s\\n" "$*" >> "{self.log_file}"\n'
+            f'current="{current}"\n'
+            'if [[ $1 == "theme" && $2 == "set" ]]; then\n'
+            '  printf "%s\\n" "$3" > "$current/theme.name"\n'
+            'elif [[ $1 == "theme" && $2 == "bg" && $3 == "set" ]]; then\n'
+            '  ln -sf "$4" "$current/background"\n'
+            'elif [[ $1 == "theme" && $2 == "bg" && $3 == "next" ]]; then\n'
+            '  ln -sf "/tmp/restored-wallpaper.png" "$current/background"\n'
+            "fi\n",
+            encoding="utf-8",
+        )
+        self.fake_omarchy.chmod(self.fake_omarchy.stat().st_mode | stat.S_IEXEC)
+
+        self.env = os.environ.copy()
+        self.env.update(
+            {
+                "HOME": str(self.home),
+                "XDG_CACHE_HOME": str(self.cache),
+                "XDG_CONFIG_HOME": str(self.config),
+                "THEME_GALLERY_STOCK_THEMES": str(self.stock),
+                "THEME_GALLERY_OMARCHY_BIN": str(self.fake_omarchy),
+            }
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_helper(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["/usr/bin/python3", str(HELPER_PATH), *args],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_scan_migrates_legacy_ini_and_toggles_favorites(self):
+        cfg_dir = self.config / "omarchy-theme-gallery"
+        cfg_dir.mkdir(parents=True)
+        (cfg_dir / "favorites.ini").write_text(
+            "[themes]\neverforest=true\n", encoding="utf-8"
+        )
+
+        res = self.run_helper("scan")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertEqual(data["active"], "everforest")
+        self.assertEqual(data["favorites"], ["everforest"])
+        self.assertEqual(len(data["entries"]), 1)
+        self.assertEqual(
+            data["themePalettes"]["local:everforest"]["family"], "teal"
+        )
+
+        # Toggle off -> writes favorites.json cleanly.
+        res = self.run_helper("favorite", "everforest")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout), [])
+        self.assertTrue((cfg_dir / "favorites.json").is_file())
+
+    def test_apply_solid_background_and_restore(self):
+        # Apply solid background to installed current theme.
+        res = self.run_helper(
+            "apply",
+            "--slug",
+            "everforest",
+            "--background",
+            "#2D353B",
+            "--solid",
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        solid_path = (
+            self.home
+            / ".config/omarchy/backgrounds/everforest/omarchy-theme-gallery-solid.png"
+        )
+        self.assertTrue(solid_path.is_file())
+        self.assertTrue(solid_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+        # Scan reflects solidBackground = true.
+        scan = json.loads(self.run_helper("scan").stdout)
+        self.assertTrue(scan["entries"][0]["solidBackground"])
+
+        # Re-apply without --solid restores normal wallpaper and removes solid PNG.
+        res = self.run_helper("apply", "--slug", "everforest")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(solid_path.exists())
+        calls = self.log_file.read_text(encoding="utf-8").splitlines()
+        self.assertIn("theme bg next", calls)
+
+
+class SetupMenuTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.menu = Path(self.tmp.name) / "omarchy-menu.jsonc"
+        self.menu.write_text(
+            "{\n"
+            "  // User comment that must survive.\n"
+            '  "personal.notes": {"icon": "N", "label": "Notes", "action": "nvim"},\n'
+            "}\n",
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_setup(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                "/usr/bin/python3",
+                str(SETUP_MENU_PATH),
+                "--config",
+                str(self.menu),
+                "--no-refresh",
+                *args,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_add_replace_and_restore_preserve_comments_and_other_keys(self):
+        # 1. Add alongside built-in Theme picker.
+        res = self.run_setup("--add-menu-item")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        raw = self.menu.read_text(encoding="utf-8")
+        self.assertIn("// User comment that must survive.", raw)
+        parsed = setup_menu.parse_jsonc(raw)
+        self.assertIn("personal.notes", parsed)
+        self.assertIn("appearance.theme-gallery", parsed)
+        self.assertNotIn("appearance.theme", parsed)
+
+        # 2. Upgrade to replace built-in Theme picker (removes duplicate side-by-side item).
+        res = self.run_setup("--replace-theme-picker")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        parsed = setup_menu.parse_jsonc(self.menu.read_text(encoding="utf-8"))
+        self.assertIn("personal.notes", parsed)
+        self.assertNotIn("appearance.theme-gallery", parsed)
+        self.assertEqual(
+            parsed["appearance.theme"]["action"],
+            "omarchy-shell shell summon jstxn.theme-gallery '{}'",
+        )
+
+        # 3. Restore leaves unrelated user entries and comments intact.
+        res = self.run_setup("--restore")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        raw = self.menu.read_text(encoding="utf-8")
+        self.assertIn("// User comment that must survive.", raw)
+        parsed = setup_menu.parse_jsonc(raw)
+        self.assertEqual(list(parsed.keys()), ["personal.notes"])
+
+
+class ManifestContractTests(unittest.TestCase):
+    def test_omarchy_plugin_validate_passes(self):
+        validator = shutil.which("omarchy-plugin-validate")
+        if not validator:
+            self.skipTest("omarchy-plugin-validate not available")
+        res = subprocess.run(
+            [validator, str(ROOT)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
