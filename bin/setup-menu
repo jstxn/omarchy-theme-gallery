@@ -30,6 +30,9 @@ ADD_ENTRY = {
     "action": SUMMON_ACTION,
 }
 REPLACE_ENTRY = {
+    "icon": "\U000f0e0c",
+    "label": "Theme Gallery",
+    "aliases": ["theme", "themes", "theme gallery", "gallery"],
     "action": SUMMON_ACTION,
 }
 
