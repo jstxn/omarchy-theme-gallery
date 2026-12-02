@@ -205,12 +205,13 @@ Item {
             tryVerify(function() { return rowStar.visible })
             mouseClick(rowStar)
             compare(host.gallery.favorites, ["archwave"])
-            compare(host.view.selectedKey, "")
+            compare(host.view.selected.key, "everforest")
+            compare(host.view.matches[0].key, "archwave")
             compare(host.gallery.requests, [])
             // Starred rows keep their filled star visible after hover leaves.
             mouseMove(host.view, 2, 2)
-            verify(rowStar.visible)
-            compare(rowStar.text, "★")
+            tryVerify(function() { return findItem(host.view, "row-favorite-archwave").visible })
+            compare(findItem(host.view, "row-favorite-archwave").text, "★")
 
             var filter = findItem(host.view, "favorites-filter")
             var list = findItem(host.view, "theme-list")
@@ -299,6 +300,24 @@ Item {
             compare(status.textFormat, Text.PlainText)
             compare(title.text, evil)
             compare(status.text, evil)
+        }
+
+        function test_favoritesSortFirstInList() {
+            var host = createHost()
+            host.gallery.entries = [
+                { key: "alpha", slug: "alpha", name: "Alpha", installed: true,  solidBackground: false },
+                { key: "bravo", slug: "bravo", name: "Bravo", installed: false, solidBackground: false },
+                { key: "charlie", slug: "charlie", name: "Charlie", installed: true, solidBackground: false },
+                { key: "delta", slug: "delta", name: "Delta", installed: false, solidBackground: false }
+            ]
+            host.gallery.favorites = ["delta", "bravo"]
+
+            var keys = host.view.matches.map(function(item) { return item.key })
+            compare(keys, ["bravo", "delta", "alpha", "charlie"])
+
+            host.view.setThemeFilter("installed")
+            var installedKeys = host.view.matches.map(function(item) { return item.key })
+            compare(installedKeys, ["alpha", "charlie"])
         }
 
         function test_escapeClearsSearchThenClosesUnlessBusy() {

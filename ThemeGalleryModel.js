@@ -33,14 +33,16 @@ function filterEntries(entries, themeFilter, accentFilter, query, favorites, the
     if (!entries || !entries.length)
         return [];
     var q = String(query || "").trim().toLowerCase();
-    var out = [];
+    var favs = [];
+    var rest = [];
     for (var i = 0; i < entries.length; i++) {
         var item = entries[i];
         if (!item)
             continue;
+        var fav = isFavorite(favorites, item.slug);
         if (themeFilter === "installed" && !item.installed)
             continue;
-        if (themeFilter === "favorites" && !isFavorite(favorites, item.slug))
+        if (themeFilter === "favorites" && !fav)
             continue;
         if (accentFilter !== "all" && paletteFor(themePalettes, item).family !== accentFilter)
             continue;
@@ -50,9 +52,12 @@ function filterEntries(entries, themeFilter, accentFilter, query, favorites, the
             if (name.indexOf(q) === -1 && slug.indexOf(q) === -1)
                 continue;
         }
-        out.push(item);
+        if (fav)
+            favs.push(item);
+        else
+            rest.push(item);
     }
-    return out;
+    return favs.concat(rest);
 }
 
 function findSelected(matches, selectedKey) {

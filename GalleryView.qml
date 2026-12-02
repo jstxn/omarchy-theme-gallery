@@ -266,7 +266,12 @@ Rectangle {
         ToolTip.text: Accessible.name
         ToolTip.visible: hovered && enabled
         ToolTip.delay: 500
-        onClicked: if (root.gallery) root.gallery.toggleFavorite(themeSlug)
+        onClicked: {
+            if (!root.selectedKey && root.selected)
+                root.selectedKey = root.selected.key
+            if (root.gallery)
+                root.gallery.toggleFavorite(themeSlug)
+        }
     }
 
     component FilterButton: SquareButton {
