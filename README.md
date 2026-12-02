@@ -1,44 +1,57 @@
 # Theme Gallery for Omarchy
 
-![Theme Gallery with the Juniper theme highlighted, a star beside it, and a preview on the right](docs/screenshot.png)
+Browse your installed Omarchy themes and the [community gallery](https://omarchy.org/themes/) from a fast, keyboard-first overlay. Preview themes, filter by accent color or favorites, optionally use a solid background wallpaper, and press Enter to apply or install.
 
-A keyboard-first Omarchy shell overlay plugin for browsing your installed themes and the [Omarchy community gallery](https://omarchy.org/themes/). Preview themes, filter by accent color family or favorites, toggle a solid background wallpaper, and press Enter to apply or install through Omarchy.
+![Theme Gallery main view showing Juniper preview, hex swatches, and shortcuts footer](docs/screenshot.png)
 
-The plugin runs directly inside `omarchy-shell` with zero compilation, follows your active Omarchy theme and window rounding live, caches previews and palettes locally, and saves favorites under `~/.config/omarchy-theme-gallery/`.
+Runs directly inside `omarchy-shell` with zero compilation and follows your active Omarchy theme and window rounding live.
 
-## Install
+## Quick start
+
+1. Install and enable the plugin:
 
 ```sh
 omarchy plugin add https://github.com/jstxn/omarchy-theme-gallery.git --enable
 ```
 
-Update later with:
+2. Open it right away (your existing **Appearance → Theme** picker is left untouched):
 
 ```sh
-omarchy plugin update jstxn.theme-gallery
-```
-
-Installing leaves Omarchy's built-in **Appearance → Theme** picker untouched until you choose how you want to open Theme Gallery.
-
-## Ways to open it
-
-### 1. Summon directly (no config changes)
-
-```sh
-omarchy-shell shell summon jstxn.theme-gallery '{}'
-# or via the plugin's IPC target:
 omarchy-shell jstxn.theme-gallery toggle
 ```
 
-### 2. Add it *alongside* the built-in Theme picker
+## Add to the Omarchy menu (optional)
 
-Adds **Appearance → Theme Gallery** without replacing **Appearance → Theme**:
+Pick whichever fits your workflow—you can switch or revert anytime:
+
+**Keep the stock picker and add "Theme Gallery" beside it:**
 
 ```sh
 ~/.config/omarchy/plugins/jstxn.theme-gallery/bin/setup-menu --add-menu-item
 ```
 
-Or merge this into `~/.config/omarchy/extensions/omarchy-menu.jsonc` manually and run `omarchy menu refresh`:
+**Replace Super + Space → Appearance → Theme:**
+
+```sh
+~/.config/omarchy/plugins/jstxn.theme-gallery/bin/setup-menu --replace-theme-picker
+```
+
+**Restore the built-in Theme picker:**
+
+```sh
+~/.config/omarchy/plugins/jstxn.theme-gallery/bin/setup-menu --restore
+```
+
+<details>
+<summary>Custom keybinding or manual menu setup</summary>
+
+**Hyprland shortcut** — Add to `~/.config/hypr/bindings.lua` and run `hyprctl reload`:
+
+```lua
+o.bind("SUPER + SHIFT + T", "Theme Gallery", "omarchy-shell jstxn.theme-gallery toggle")
+```
+
+**Manual `omarchy-menu.jsonc`** — Merge into `~/.config/omarchy/extensions/omarchy-menu.jsonc` and run `omarchy menu refresh`:
 
 ```json
 {
@@ -51,55 +64,42 @@ Or merge this into `~/.config/omarchy/extensions/omarchy-menu.jsonc` manually an
 }
 ```
 
-### 3. Bind your own keybinding
+Use `"appearance.theme"` with `"action": "omarchy-shell shell summon jstxn.theme-gallery '{}'"` instead to replace the stock picker.
 
-Add a binding to `~/.config/hypr/bindings.lua` and run `hyprctl reload`:
+</details>
 
-```lua
-o.bind("SUPER + SHIFT + T", "Theme Gallery", "omarchy-shell jstxn.theme-gallery toggle")
-```
+## Features
 
-### 4. Replace **Appearance → Theme** (optional)
+### Filter by accent color
 
-When you're ready to make Theme Gallery your default picker under **Super + Space → Appearance → Theme**:
+Pick any color family (including **Neutral** for monochrome palettes) and inspect exact accent and background hex values before installing.
 
-```sh
-~/.config/omarchy/plugins/jstxn.theme-gallery/bin/setup-menu --replace-theme-picker
-```
+![Filtering themes by accent color family with swatch dropdown open](docs/screenshot-accent.png)
 
-Or merge into `~/.config/omarchy/extensions/omarchy-menu.jsonc` and run `omarchy menu refresh`:
+### Favorites, solid backgrounds, and live theming
 
-```json
-{
-  "appearance.theme": {
-    "action": "omarchy-shell shell summon jstxn.theme-gallery '{}'"
-  }
-}
-```
+Star themes with **F** to keep a personal shortlist, toggle **Solid background** (**B**) to use a theme's background color as wallpaper (skipping wallpaper downloads on community installs), and watch the overlay adapt to your active Omarchy theme automatically.
 
-To revert back to Omarchy's stock theme picker at any time:
-
-```sh
-~/.config/omarchy/plugins/jstxn.theme-gallery/bin/setup-menu --restore
-```
+![Favorites filter with Solid background checked on a warm Amber Dusk theme](docs/screenshot-solid.png)
 
 ## Keyboard shortcuts
 
 | Key | Action |
 | --- | --- |
-| ↑ ↓ ← → | Move through the theme list |
-| Enter or Space | Install and apply the highlighted theme, or apply a theme already installed |
-| F | Toggle the star while the theme list has focus |
-| B | Toggle **Solid background** while the theme list has focus |
-| Ctrl+F | Search |
-| Ctrl+R | Refresh the gallery |
-| Esc | Close dropdown, clear search, or dismiss the overlay |
+| `↑` `↓` `←` `→` | Move through the theme list |
+| `Enter` / `Space` | Apply an installed theme, or install and apply a community theme |
+| `F` | Star / unstar the highlighted theme |
+| `B` | Toggle **Solid background** |
+| `Ctrl+F` | Search by name or slug |
+| `Ctrl+R` | Refresh the community gallery |
+| `Esc` | Close dropdown, clear search, or dismiss |
 
-## Features
+## Update or remove
 
-- **Accent color filter** — Filters by color family, including **Neutral** for gray, black, and white accents. Opening the dropdown starts background lookups for public gallery palettes; **All** includes themes without palette data.
-- **Solid background** — Uses the theme's background color as a solid wallpaper (and skips downloading theme wallpapers during community installs), restoring normal wallpapers when turned back off.
-- **Favorites** — Star any theme with **F** or by clicking the star beside the preview or row.
+```sh
+omarchy plugin update jstxn.theme-gallery
+omarchy plugin remove jstxn.theme-gallery
+```
 
 ## Validate and test
 
