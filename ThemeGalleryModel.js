@@ -81,14 +81,3 @@ function indexOfKey(matches, key) {
     }
     return -1;
 }
-
-function computeRestoredOffset(matches, saved, rowHeight, contentHeight, viewportHeight) {
-    if (!saved || !saved.key)
-        return -1;
-    var anchor = indexOfKey(matches, saved.key);
-    var offset = anchor < 0
-        ? saved.offset
-        : anchor * rowHeight + (saved.offset % rowHeight);
-    var maxOffset = Math.max(0, contentHeight - viewportHeight);
-    return Math.min(offset, maxOffset);
-}

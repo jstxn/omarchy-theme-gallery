@@ -314,10 +314,19 @@ Item {
 
             var keys = host.view.matches.map(function(item) { return item.key })
             compare(keys, ["bravo", "delta", "alpha", "charlie"])
+            tryVerify(function() { return findItem(host.view, "section-header-favorites") !== null })
+            verify(findItem(host.view, "section-header-favorites").visible)
+            verify(findItem(host.view, "section-header-other") !== null)
+            verify(findItem(host.view, "section-header-other").visible)
+
+            host.view.setThemeFilter("favorites")
+            waitForRendering(host)
+            verify(findItem(host.view, "section-header-favorites") === null)
 
             host.view.setThemeFilter("installed")
             var installedKeys = host.view.matches.map(function(item) { return item.key })
             compare(installedKeys, ["alpha", "charlie"])
+            verify(findItem(host.view, "section-header-favorites") === null)
         }
 
         function test_escapeClearsSearchThenClosesUnlessBusy() {

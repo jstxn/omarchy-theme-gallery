@@ -27,6 +27,8 @@ Rectangle {
     property var savedListPosition: null
 
     readonly property int themeRowHeight: 28
+    readonly property int favoriteSectionHeight: 20
+    readonly property int otherSectionHeight: 24
     readonly property int smallRadius: Math.min(4, cornerRadius)
     readonly property var accentOptions: Model.ACCENT_OPTIONS
     readonly property string query: search.text.trim().toLowerCase()
@@ -38,6 +40,18 @@ Rectangle {
         gallery ? gallery.favorites : [],
         gallery ? gallery.themePalettes : ({})
     )
+    readonly property int favoriteSectionCount: {
+        if (themeFilter === "favorites")
+            return 0
+        var count = 0
+        for (var i = 0; i < matches.length; i++) {
+            if (isFavorite(matches[i].slug)) count += 1
+            else break
+        }
+        return count
+    }
+    readonly property bool showFavoritesHeader: favoriteSectionCount > 0
+    readonly property bool showOtherHeader: favoriteSectionCount > 0 && favoriteSectionCount < matches.length
     readonly property var selected: Model.findSelected(matches, selectedKey)
     readonly property var selectedPalette: Model.paletteFor(gallery ? gallery.themePalettes : ({}), selected)
     readonly property bool usesSolidBackground: !!(selected && selected.solidBackground)
@@ -86,12 +100,25 @@ Rectangle {
         Qt.callLater(function() { themes.forceActiveFocus() })
     }
 
+    function headerOffsetBefore(index) {
+        var extra = 0
+        if (showFavoritesHeader)
+            extra += favoriteSectionHeight
+        if (showOtherHeader && index >= favoriteSectionCount)
+            extra += otherSectionHeight
+        return extra
+    }
+
     function rememberListPosition() {
         const offset = Math.max(0, themes.contentY - themes.originY)
-        const row = matches[Math.floor(offset / themeRowHeight)]
+        const hit = themes.indexAt(8, themes.contentY + 2)
+        const idx = hit >= 0 ? hit : Math.floor(offset / themeRowHeight)
+        const row = matches[idx]
+        const rowStart = idx * themeRowHeight + headerOffsetBefore(idx)
         savedListPosition = {
             key: row ? row.key : "",
             offset: offset,
+            subOffset: Math.max(0, offset - rowStart),
             selected: selected ? selected.key : "",
             filter: themeFilter,
             accent: accentFilter,
@@ -111,11 +138,12 @@ Rectangle {
             if (themeFilter !== saved.filter || accentFilter !== saved.accent || query !== saved.query)
                 return
             themes.forceLayout()
-            const offset = Model.computeRestoredOffset(
-                matches, saved, themeRowHeight, themes.contentHeight, themes.height
-            )
-            if (offset >= 0)
-                themes.contentY = themes.originY + offset
+            const anchor = Model.indexOfKey(matches, saved.key)
+            const rawOffset = anchor < 0
+                ? saved.offset
+                : anchor * themeRowHeight + headerOffsetBefore(anchor) + saved.subOffset
+            const maxOffset = Math.max(0, themes.contentHeight - themes.height)
+            themes.contentY = themes.originY + Math.min(rawOffset, maxOffset)
         })
     }
 
@@ -536,56 +564,97 @@ Rectangle {
                             contentItem: Rectangle { implicitWidth: 4; color: root.border }
                         }
 
-                        delegate: ItemDelegate {
-                            id: row
+                        delegate: Column {
+                            id: delegateWrap
                             required property var modelData
+                            required property int index
+                            readonly property bool isFavHeader: root.showFavoritesHeader && index === 0
+                            readonly property bool isOtherHeader: root.showOtherHeader && index === root.favoriteSectionCount
                             width: themes.width - 5
-                            height: root.themeRowHeight
-                            leftPadding: 8
-                            rightPadding: 8
-                            topPadding: 0
-                            bottomPadding: 0
-                            hoverEnabled: true
-                            highlighted: !!root.selected && root.selected.key === modelData.key
-                            Accessible.name: modelData.installed ? qsTr("%1, installed").arg(modelData.name)
-                                                                 : modelData.name
-                            onClicked: { root.selectedKey = modelData.key; themes.forceActiveFocus() }
-                            background: Rectangle {
-                                color: row.highlighted ? root.selectedFill : row.hovered ? root.hover : "transparent"
-                                Rectangle {
+
+                            Item {
+                                objectName: delegateWrap.isFavHeader ? "section-header-favorites"
+                                            : delegateWrap.isOtherHeader ? "section-header-other" : ""
+                                visible: delegateWrap.isFavHeader || delegateWrap.isOtherHeader
+                                width: parent.width
+                                height: delegateWrap.isFavHeader ? root.favoriteSectionHeight
+                                        : delegateWrap.isOtherHeader ? root.otherSectionHeight : 0
+
+                                RowLayout {
                                     anchors.left: parent.left
-                                    anchors.top: parent.top
+                                    anchors.right: parent.right
                                     anchors.bottom: parent.bottom
-                                    width: 2
-                                    color: root.accent
-                                    visible: row.highlighted
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    anchors.bottomMargin: 4
+                                    spacing: 6
+
+                                    PlainLabel {
+                                        text: delegateWrap.isFavHeader ? qsTr("FAVORITES")
+                                              : (root.themeFilter === "installed" ? qsTr("INSTALLED") : qsTr("ALL THEMES"))
+                                        color: delegateWrap.isFavHeader ? root.accent : root.muted
+                                        font.pixelSize: 10
+                                        font.bold: delegateWrap.isFavHeader
+                                        font.letterSpacing: 0.6
+                                    }
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 1
+                                        color: delegateWrap.isFavHeader ? root.tint(root.accent, 0.35) : root.border
+                                    }
                                 }
                             }
-                            contentItem: RowLayout {
-                                spacing: 6
-                                PlainLabel {
-                                    Layout.fillWidth: true
-                                    text: row.modelData.name
-                                    elide: Text.ElideRight
-                                    color: row.highlighted ? root.accent : root.foreground
+
+                            ItemDelegate {
+                                id: row
+                                width: parent.width
+                                height: root.themeRowHeight
+                                leftPadding: 8
+                                rightPadding: 8
+                                topPadding: 0
+                                bottomPadding: 0
+                                hoverEnabled: true
+                                highlighted: !!root.selected && root.selected.key === delegateWrap.modelData.key
+                                Accessible.name: delegateWrap.modelData.installed ? qsTr("%1, installed").arg(delegateWrap.modelData.name)
+                                                                                  : delegateWrap.modelData.name
+                                onClicked: { root.selectedKey = delegateWrap.modelData.key; themes.forceActiveFocus() }
+                                background: Rectangle {
+                                    color: row.highlighted ? root.selectedFill : row.hovered ? root.hover : "transparent"
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        width: 2
+                                        color: root.accent
+                                        visible: row.highlighted
+                                    }
                                 }
-                                PlainLabel {
-                                    objectName: "installed-mark-" + row.modelData.key
-                                    visible: !!row.modelData.installed
-                                    text: "✓"
-                                    color: root.accent
-                                    Accessible.ignored: true
-                                }
-                                Item {
-                                    Layout.preferredWidth: 28
-                                    Layout.fillHeight: true
-                                    FavoriteButton {
-                                        objectName: "row-favorite-" + row.modelData.slug
-                                        anchors.fill: parent
-                                        themeSlug: row.modelData.slug
-                                        framed: false
-                                        focusPolicy: Qt.NoFocus
-                                        visible: starred || row.highlighted || row.hovered || hovered
+                                contentItem: RowLayout {
+                                    spacing: 6
+                                    PlainLabel {
+                                        Layout.fillWidth: true
+                                        text: delegateWrap.modelData.name
+                                        elide: Text.ElideRight
+                                        color: row.highlighted ? root.accent : root.foreground
+                                    }
+                                    PlainLabel {
+                                        objectName: "installed-mark-" + delegateWrap.modelData.key
+                                        visible: !!delegateWrap.modelData.installed
+                                        text: "✓"
+                                        color: root.accent
+                                        Accessible.ignored: true
+                                    }
+                                    Item {
+                                        Layout.preferredWidth: 28
+                                        Layout.fillHeight: true
+                                        FavoriteButton {
+                                            objectName: "row-favorite-" + delegateWrap.modelData.slug
+                                            anchors.fill: parent
+                                            themeSlug: delegateWrap.modelData.slug
+                                            framed: false
+                                            focusPolicy: Qt.NoFocus
+                                            visible: starred || row.highlighted || row.hovered || hovered
+                                        }
                                     }
                                 }
                             }
