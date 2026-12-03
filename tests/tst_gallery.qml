@@ -462,7 +462,7 @@ Item {
             compare(host.view.selected.key, "amber")
         }
 
-        function test_escapeClearsSearchThenClosesUnlessBusy() {
+        function test_escapeClearsSearchThenClosesEvenWhileBusy() {
             var host = createHost()
             keyClick(Qt.Key_F, Qt.ControlModifier)
             keyClick(Qt.Key_E)
@@ -472,11 +472,8 @@ Item {
             compare(host.view.query, "")
             compare(host.closeCount, 0)
 
+            // A stalled apply must never trap the user behind the overlay.
             host.gallery.busy = true
-            keyClick(Qt.Key_Escape)
-            compare(host.closeCount, 0)
-
-            host.gallery.busy = false
             keyClick(Qt.Key_Escape)
             compare(host.closeCount, 1)
         }

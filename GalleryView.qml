@@ -237,7 +237,7 @@ Rectangle {
         } else if (search.text) {
             search.clear()
             themes.forceActiveFocus()
-        } else if (!gallery || !gallery.busy) {
+        } else {
             root.closeRequested()
         }
     }

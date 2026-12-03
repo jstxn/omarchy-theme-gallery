@@ -78,14 +78,12 @@ Item {
         root.opened = false
     }
 
+    // Always allowed: a running apply keeps going in the background and reports in the status line.
     function dismiss() {
-        if (backend.busy)
-            return false
         galleryView.closePopup()
         root.opened = false
         if (root.shell && typeof root.shell.hide === "function")
             root.shell.hide(root.pluginId)
-        return true
     }
 
     IpcHandler {
@@ -99,16 +97,14 @@ Item {
         }
 
         function close(): string {
-            if (backend.busy)
-                return "busy"
-            return root.dismiss() ? "ok" : "error"
+            root.dismiss()
+            return "ok"
         }
 
         function toggle(): string {
             if (root.opened) {
-                if (backend.busy)
-                    return "busy"
-                return root.dismiss() ? "ok" : "error"
+                root.dismiss()
+                return "ok"
             }
             if (root.shell && typeof root.shell.summon === "function")
                 return root.shell.summon(root.pluginId, "{}") ? "ok" : "error"

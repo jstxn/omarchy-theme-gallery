@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -251,6 +252,41 @@ class GalleryHelperWorkflowTests(unittest.TestCase):
             'background = "#FFFCF0"\n', encoding="utf-8"
         )
         toggle_to("everforest")
+
+    def test_apply_times_out_and_stops_the_whole_command(self):
+        pids = Path(self.tmp.name) / "pids"
+        hanging = Path(self.tmp.name) / "hanging-omarchy"
+        hanging.write_text(
+            "#!/usr/bin/env bash\n"
+            "sleep 60 &\n"
+            f'printf "%s %s\\n" "$$" "$!" > "{pids}"\n'
+            "wait\n",
+            encoding="utf-8",
+        )
+        hanging.chmod(hanging.stat().st_mode | stat.S_IEXEC)
+        self.env.update(
+            {"THEME_GALLERY_OMARCHY_BIN": str(hanging), "THEME_GALLERY_APPLY_TIMEOUT": "1"}
+        )
+
+        started = time.monotonic()
+        res = self.run_helper("apply", "--slug", "everforest")
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(res.returncode, 124)
+        self.assertIn("Timed out", res.stderr)
+
+        def running(pid: int) -> bool:
+            try:
+                state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+            except (OSError, IndexError):
+                return False
+            return state != "Z"
+
+        # Both the command and the child it started are gone, not left running.
+        for pid in map(int, pids.read_text().split()):
+            deadline = time.monotonic() + 3
+            while running(pid) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertFalse(running(pid), pid)
 
     def test_preview_and_apply_reject_unsafe_inputs(self):
         for bad_url in (

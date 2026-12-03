@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -47,6 +48,8 @@ PALETTE_ASSIGN_RE = re.compile(
 )
 
 MODES = ("light", "dark")
+# Upper bound for one apply or install, including the theme clone.
+APPLY_TIMEOUT = float(os.environ.get("THEME_GALLERY_APPLY_TIMEOUT") or 180)
 
 MAX_CATALOG_BYTES = 2_500_000
 MAX_PREVIEW_BYTES = 4_000_000
@@ -649,6 +652,27 @@ def cmd_favorite(paths: dict[str, Path], slug: str) -> int:
     return 0
 
 
+def run_bounded(args: list[str]) -> int:
+    """Run a command in its own process group and stop the whole group if it outlives APPLY_TIMEOUT."""
+    proc = subprocess.Popen(args, start_new_session=True)
+    try:
+        return proc.wait(timeout=APPLY_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        # SIGKILL catches anything in the group that ignored SIGTERM.
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(proc.pid, sig)
+            except ProcessLookupError:
+                break
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        proc.wait()
+        print(f"Timed out after {APPLY_TIMEOUT:g} seconds.", file=sys.stderr)
+        return 124
+
+
 def cmd_apply(
     paths: dict[str, Path],
     slug: str,
@@ -692,7 +716,7 @@ def cmd_apply(
     marker = user_dir / ".git" / "theme-gallery-no-wallpapers"
     if solid or solid_path.is_file() or marker.is_file():
         apply_script = Path(__file__).resolve().parent / "apply-background.sh"
-        proc = subprocess.run(
+        return run_bounded(
             [
                 "/usr/bin/bash",
                 str(apply_script),
@@ -702,18 +726,14 @@ def cmd_apply(
                 "" if is_installed else repo,
                 str(solid_path),
                 png_b64,
-            ],
-            check=False,
+            ]
         )
-        return proc.returncode
 
-    args = (
+    return run_bounded(
         [omarchy, "theme", "set", slug]
         if is_installed
         else [omarchy, "theme", "install", repo]
     )
-    proc = subprocess.run(args, check=False)
-    return proc.returncode
 
 
 def cmd_set_modes(paths: dict[str, Path], raw: str) -> int:
