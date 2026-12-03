@@ -340,6 +340,85 @@ class GalleryHelperWorkflowTests(unittest.TestCase):
         self.assertFalse(by_key["fresh"]["paletteChecked"])
 
 
+class PluginUpdateTests(unittest.TestCase):
+    """A local bare repo stands in for GitHub; `upstream` publishes, `plugin` is the install."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.env = dict(
+            os.environ,
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_AUTHOR_NAME="t",
+            GIT_AUTHOR_EMAIL="t@example.invalid",
+            GIT_COMMITTER_NAME="t",
+            GIT_COMMITTER_EMAIL="t@example.invalid",
+        )
+        self.upstream = root / "upstream"
+        self.plugin = root / "plugin"
+        self.git("init", "-q", "--bare", "-b", "main", str(root / "remote.git"))
+        self.git("clone", "-q", str(root / "remote.git"), str(self.upstream))
+        self.publish("v1")
+        self.git("clone", "-q", str(root / "remote.git"), str(self.plugin))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args: str) -> None:
+        subprocess.run(["git", *args], env=self.env, check=True, capture_output=True)
+
+    def publish(self, message: str) -> None:
+        self.git("-C", str(self.upstream), "commit", "-q", "--allow-empty", "-m", message)
+        self.git("-C", str(self.upstream), "push", "-q", "origin", "main")
+
+    def test_update_available_only_when_origin_has_new_commits(self):
+        self.assertFalse(helper.update_available(self.plugin))
+        self.publish("v2")
+        self.assertTrue(helper.update_available(self.plugin))
+
+        # A development checkout that already has origin's commits and more is not behind.
+        self.git("-C", str(self.plugin), "fetch", "-q")
+        self.git("-C", str(self.plugin), "merge", "-q", "--ff-only", "origin/main")
+        self.git("-C", str(self.plugin), "commit", "-q", "--allow-empty", "-m", "local work")
+        self.assertFalse(helper.update_available(self.plugin))
+        self.assertFalse(helper.update_available(Path(self.tmp.name)))
+
+    def test_update_script_restarts_shell_only_when_code_changed(self):
+        (self.plugin / "scripts").mkdir()
+        script = self.plugin / "scripts" / "update-plugin.sh"
+        shutil.copy(ROOT / "scripts" / "update-plugin.sh", script)
+        stubs = Path(self.tmp.name) / "bin"
+        stubs.mkdir()
+        log = Path(self.tmp.name) / "calls.log"
+        for name, body in {
+            "omarchy": (
+                f'printf "%s\\n" "$*" >> "{log}"\n'
+                'if [[ -n ${FAKE_UPDATE:-} ]]; then\n'
+                f'  git -C "{self.plugin}" fetch -q && git -C "{self.plugin}" merge -q --ff-only origin/main\n'
+                "fi\n"
+            ),
+            "omarchy-restart-shell": f'echo restart >> "{log}"\n',
+        }.items():
+            stub = stubs / name
+            stub.write_text("#!/usr/bin/env bash\nset -euo pipefail\n" + body, encoding="utf-8")
+            stub.chmod(0o755)
+        env = dict(self.env, PATH=f"{stubs}:{os.environ['PATH']}")
+
+        def run(**extra: str) -> list[str]:
+            log.unlink(missing_ok=True)
+            res = subprocess.run(
+                ["/usr/bin/bash", str(script), "jstxn.theme-gallery"],
+                env=dict(env, **extra), capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return log.read_text().splitlines()
+
+        self.assertEqual(run(), ["plugin update jstxn.theme-gallery"])
+        self.publish("v2")
+        self.assertEqual(run(FAKE_UPDATE="1"), ["plugin update jstxn.theme-gallery", "restart"])
+
+
 class SetupMenuTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

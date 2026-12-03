@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "jstxn.theme-gallery",
   "name": "Theme Gallery",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "jstxn",
   "license": "MIT",
   "description": "Keyboard-first picker for installed Omarchy themes and the community theme gallery. Summon with: omarchy-shell shell summon jstxn.theme-gallery '{}' or omarchy-shell jstxn.theme-gallery toggle.",

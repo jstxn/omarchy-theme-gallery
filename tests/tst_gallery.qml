@@ -26,6 +26,8 @@ Item {
                 ]
                 property var favorites: []
                 property var modes: ({})
+                property bool updateAvailable: false
+                property int updateRequests: 0
                 property string active: "everforest"
                 property string status: ""
                 property url preview: ""
@@ -61,6 +63,7 @@ Item {
                     else next.splice(idx, 1)
                     favorites = next
                 }
+                function updatePlugin() { updateRequests += 1 }
                 function setMode(mode, entry) {
                     var next = ({})
                     for (var key in modes)
@@ -239,6 +242,21 @@ Item {
             compare(host.view.query, "dl")
             compare(host.gallery.modes.dark.slug, "everforest")
             compare(host.gallery.modes.light.slug, "archwave")
+        }
+
+        function test_updateButtonOnlyWhenUpdateAvailable() {
+            var host = createHost()
+            var update = findItem(host.view, "update-plugin")
+            verify(update && !update.visible)
+
+            host.gallery.updateAvailable = true
+            tryVerify(function() { return update.visible && update.enabled })
+            mouseClick(update)
+            compare(host.gallery.updateRequests, 1)
+
+            // No update mid-apply: the shell restart that follows would cut the apply off.
+            host.gallery.busy = true
+            verify(!update.enabled)
         }
 
         function test_tabCyclesThemeFilter() {

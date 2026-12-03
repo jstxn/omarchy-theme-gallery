@@ -113,6 +113,8 @@ omarchy-shell jstxn.theme-gallery mode toggle   # or: mode light, mode dark
 
 ## Update or remove
 
+When a newer version is on GitHub, an accent-colored refresh icon appears at the top right of the gallery, next to **Refresh**. It opens Omarchy's updater in a terminal, which shows the changes and asks before applying them, then restarts the shell so the new version loads. From a terminal:
+
 ```sh
 omarchy plugin update jstxn.theme-gallery
 omarchy plugin remove jstxn.theme-gallery

@@ -305,6 +305,8 @@ Rectangle {
 
     component SquareButton: Button {
         id: button
+        // Hand cursor like Omarchy's own controls. HoverHandler stays active on a disabled parent, so pick the arrow there.
+        HoverHandler { cursorShape: parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         property bool framed: true
         hoverEnabled: true
         implicitHeight: 28
@@ -355,6 +357,7 @@ Rectangle {
 
     component FooterCheckBox: CheckBox {
         id: box
+        HoverHandler { cursorShape: parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         visible: !!root.selected
         font.family: root.fontFamily
         font.pixelSize: root.fontPixelSize
@@ -545,6 +548,7 @@ Rectangle {
                         PlainLabel { text: qsTr("Accent"); color: root.muted }
                         ComboBox {
                             id: accents
+                            HoverHandler { cursorShape: parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             objectName: "accent-filter"
                             Layout.fillWidth: true
                             Layout.preferredHeight: 28
@@ -588,6 +592,7 @@ Rectangle {
 
                             delegate: ItemDelegate {
                                 id: swatchOption
+                                HoverHandler { cursorShape: parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                 required property var modelData
                                 required property int index
                                 objectName: "accent-option-" + modelData.key
@@ -719,6 +724,7 @@ Rectangle {
 
                             ItemDelegate {
                                 id: row
+                                HoverHandler { cursorShape: parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                 width: parent.width
                                 height: root.themeRowHeight
                                 leftPadding: 8
@@ -813,6 +819,22 @@ Rectangle {
                         text: root.gallery && root.gallery.refreshing ? qsTr("Refreshing…") : qsTr("Refresh")
                         enabled: !!root.gallery && !root.gallery.refreshing && !root.gallery.busy
                         onClicked: if (root.gallery) root.gallery.reload()
+                    }
+                    SquareButton {
+                        objectName: "update-plugin"
+                        visible: !!root.gallery && !!root.gallery.updateAvailable
+                        enabled: !!root.gallery && !root.gallery.busy
+                        highlighted: true
+                        text: "󰑐"  // nf-md-refresh; Omarchy fonts ship Nerd Font icons
+                        font.pixelSize: 16
+                        implicitWidth: 28
+                        leftPadding: 4
+                        rightPadding: 4
+                        Accessible.name: qsTr("Update Theme Gallery")
+                        ToolTip.text: qsTr("Update available. Opens Omarchy’s updater, which shows the changes first.")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                        onClicked: root.gallery.updatePlugin()
                     }
                 }
 
@@ -934,15 +956,14 @@ Rectangle {
                 anchors.rightMargin: 8
                 spacing: 12
 
-                KeyHint { keys: "↑↓ PgUp/PgDn Home/End"; label: qsTr("Navigate") }
-                KeyHint { keys: "Tab"; label: qsTr("Switch tab") }
-                KeyHint { keys: "Enter/Space"; label: qsTr("Apply") }
+                // Only the keys you can't see on screen; Space, Home/End and Ctrl+R are in the README.
+                KeyHint { keys: "↑↓ PgUp/PgDn"; label: qsTr("Navigate") }
+                KeyHint { keys: "Tab"; label: qsTr("Filter") }
+                KeyHint { keys: "Enter"; label: qsTr("Apply") }
                 KeyHint { keys: "F"; label: qsTr("Favorite") }
                 KeyHint { keys: "B"; label: qsTr("Solid bg") }
-                KeyHint { keys: "L"; label: qsTr("Light mode") }
-                KeyHint { keys: "D"; label: qsTr("Dark mode") }
+                KeyHint { keys: "L/D"; label: qsTr("Light/dark") }
                 KeyHint { keys: "Ctrl+F"; label: qsTr("Search") }
-                KeyHint { keys: "Ctrl+R"; label: qsTr("Refresh") }
                 KeyHint { keys: "Esc"; label: qsTr("Close") }
             }
         }

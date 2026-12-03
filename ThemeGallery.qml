@@ -70,6 +70,7 @@ Item {
         galleryView.prepareForOpen(options)
         backend.scan()
         backend.reload()
+        updateCheckProcess.run(["update-check"])
         Qt.callLater(function() { galleryView.focusList() })
     }
 
@@ -216,6 +217,7 @@ Item {
         property string active: ""
         property var themePalettes: ({})
         property bool paletteLoading: false
+        property bool updateAvailable: false
 
         property int snapshotGen: 0
         property int appliedSnapshotGen: 0
@@ -439,6 +441,16 @@ Item {
             return true
         }
 
+        // Omarchy's updater runs in a terminal so the user sees the changes and confirms them.
+        function updatePlugin() {
+            if (busy)
+                return
+            const command = "bash " + Commons.Util.shellQuote(root.localPath("scripts/update-plugin.sh"))
+                + " " + Commons.Util.shellQuote(root.pluginId)
+            Commons.Util.execArgv(["omarchy-launch-floating-terminal-with-presentation", command])
+            root.dismiss()
+        }
+
         function apply(key, solidBackground) {
             if (busy || !key)
                 return
@@ -607,6 +619,17 @@ Item {
             if (exitCode !== 0)
                 backend.status = qsTr("Could not save your light and dark mode themes.")
             backend.saveModes()
+        }
+    }
+
+    HelperProcess {
+        id: updateCheckProcess
+        onCompleted: function(exitCode, stdoutText) {
+            try {
+                backend.updateAvailable = exitCode === 0 && JSON.parse(stdoutText).available === true
+            } catch (e) {
+                backend.updateAvailable = false
+            }
         }
     }
 

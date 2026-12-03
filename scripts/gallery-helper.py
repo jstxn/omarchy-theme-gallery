@@ -776,6 +776,43 @@ def cmd_mode(paths: dict[str, Path], name: str) -> int:
     return cmd_apply(paths, slug, target["repo"], palette.get("background", ""), solid)
 
 
+def update_available(plugin_dir: Path) -> bool:
+    """True when the checkout's origin default branch has a commit that HEAD does not contain."""
+    if not (plugin_dir / ".git").exists():
+        return False
+    env = dict(
+        os.environ,
+        GIT_TERMINAL_PROMPT="0",
+        GIT_SSH_COMMAND=os.environ.get("GIT_SSH_COMMAND", "ssh -oBatchMode=yes"),
+    )
+
+    def git(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-C", str(plugin_dir), *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=timeout,
+            check=False,
+        )
+
+    try:
+        remote = git("ls-remote", "origin", "HEAD", timeout=10)
+    except subprocess.TimeoutExpired:
+        return False
+    fields = remote.stdout.split()
+    if remote.returncode != 0 or not fields:
+        return False
+    # Already in HEAD's history means nothing new, e.g. a development checkout that is ahead.
+    return git("merge-base", "--is-ancestor", fields[0], "HEAD").returncode != 0
+
+
+def cmd_update_check() -> int:
+    plugin_dir = Path(__file__).resolve().parent.parent
+    print(json.dumps({"available": update_available(plugin_dir)}))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="gallery-helper")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -799,6 +836,7 @@ def main(argv: list[str]) -> int:
     p_modes.add_argument("modes")
     p_mode = sub.add_parser("mode")
     p_mode.add_argument("name", choices=(*MODES, "toggle"))
+    sub.add_parser("update-check")
 
     args = parser.parse_args(argv)
     paths = env_paths()
@@ -820,6 +858,8 @@ def main(argv: list[str]) -> int:
         return cmd_set_modes(paths, args.modes)
     if args.cmd == "mode":
         return cmd_mode(paths, args.name)
+    if args.cmd == "update-check":
+        return cmd_update_check()
     return 1
 
 
