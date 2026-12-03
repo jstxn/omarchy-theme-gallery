@@ -2,9 +2,11 @@
 
 Browse your installed Omarchy themes and the [community gallery](https://omarchy.org/themes/) from a fast, keyboard-first overlay. Preview themes, filter by accent color or favorites, optionally use a solid background wallpaper, and press Enter to apply or install.
 
-![Theme Gallery main view showing Tokyo Night preview, hex swatches, and shortcuts footer](docs/screenshot.png)
+![Theme Gallery main view showing Tokyo Night preview, hex swatches, and shortcuts footer](preview.png)
 
 Runs directly inside `omarchy-shell` with zero compilation and follows your active Omarchy theme and window rounding live.
+
+**Requirements:** Omarchy 4.5 (tested on 4.5.0). The helper uses `python3`, `curl`, `git` and `bash`, which every Omarchy install already has. No other dependencies.
 
 ## Quick start
 
