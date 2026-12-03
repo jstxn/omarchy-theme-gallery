@@ -197,6 +197,61 @@ class GalleryHelperWorkflowTests(unittest.TestCase):
         calls = self.log_file.read_text(encoding="utf-8").splitlines()
         self.assertIn("theme bg next", calls)
 
+    def test_light_dark_modes_save_and_toggle(self):
+        latte = self.stock / "latte"
+        latte.mkdir()
+        (latte / "colors.toml").write_text(
+            'accent = "#1e66f5"\nbackground = "#eff1f5"\n', encoding="utf-8"
+        )
+        current = self.home / ".local/state/omarchy/current"
+        solid_path = (
+            self.home
+            / ".config/omarchy/backgrounds/everforest/omarchy-theme-gallery-solid.png"
+        )
+        res = self.run_helper(
+            "apply", "--slug", "everforest", "--background", "#2D353B", "--solid"
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+        self.assertNotEqual(self.run_helper("mode", "toggle").returncode, 0)
+        res = self.run_helper(
+            "set-modes",
+            json.dumps(
+                {
+                    "light": {"slug": "latte", "repo": ""},
+                    "dark": {"slug": "everforest"},
+                    "dusk": {"slug": "latte"},
+                }
+            ),
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        modes = {
+            "light": {"slug": "latte", "repo": ""},
+            "dark": {"slug": "everforest", "repo": ""},
+        }
+        self.assertEqual(json.loads(self.run_helper("scan").stdout)["modes"], modes)
+
+        def toggle_to(slug: str) -> None:
+            res = self.run_helper("mode", "toggle")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual((current / "theme.name").read_text().strip(), slug)
+
+        toggle_to("latte")
+        # Switching back keeps the solid background chosen for the dark theme.
+        toggle_to("everforest")
+        self.assertTrue(solid_path.is_file())
+        self.assertEqual(
+            os.path.realpath(current / "background"), os.path.realpath(solid_path)
+        )
+
+        # Neither saved theme active: flip away from the current theme's brightness.
+        (current / "theme.name").write_text("flexoki-light\n", encoding="utf-8")
+        (current / "theme").mkdir()
+        (current / "theme" / "colors.toml").write_text(
+            'background = "#FFFCF0"\n', encoding="utf-8"
+        )
+        toggle_to("everforest")
+
     def test_preview_and_apply_reject_unsafe_inputs(self):
         for bad_url in (
             "https://evil.invalid/assets/themes/foo.png",

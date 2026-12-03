@@ -82,14 +82,29 @@ Star themes with **F** to keep a personal shortlist, toggle **Solid background**
 
 ![Favorites filter with Solid background checked on a warm Ristretto theme](docs/screenshot-solid.png)
 
+### Light and dark mode themes
+
+Pick one theme for light mode (**L**) and one for dark mode (**D**), then switch between them from anywhere:
+
+```sh
+omarchy-shell jstxn.theme-gallery mode toggle   # or: mode light, mode dark
+```
+
+`toggle` flips to the other saved theme. If neither is active, it switches away from the current theme's brightness. A theme keeps its solid background when you switch to it. Bind the command to a key like the shortcut above.
+
 ## Keyboard shortcuts
 
 | Key | Action |
 | --- | --- |
 | `↑` `↓` `←` `→` | Move through the theme list |
+| `PgUp` `PgDn` | Move a screenful of themes at a time |
+| `Home` `End` | Jump to the first or last theme |
+| `Tab` | Switch between the **All**, **Installed**, and **Favorites** tabs |
 | `Enter` / `Space` | Apply an installed theme, or install and apply a community theme |
 | `F` | Star / unstar the highlighted theme |
 | `B` | Toggle **Solid background** |
+| `L` | Set / unset the highlighted theme as your **Light mode** theme |
+| `D` | Set / unset the highlighted theme as your **Dark mode** theme |
 | `Ctrl+F` | Search by name or slug |
 | `Ctrl+R` | Refresh the community gallery |
 | `Esc` | Close dropdown, clear search, or dismiss |

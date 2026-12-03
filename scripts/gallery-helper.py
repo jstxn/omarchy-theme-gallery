@@ -46,6 +46,8 @@ PALETTE_ASSIGN_RE = re.compile(
     re.MULTILINE,
 )
 
+MODES = ("light", "dark")
+
 MAX_CATALOG_BYTES = 2_500_000
 MAX_PREVIEW_BYTES = 4_000_000
 MAX_PALETTE_BYTES = 32 * 1024
@@ -276,6 +278,39 @@ def save_favorites(config_dir: Path, slugs: list[str]) -> list[str]:
     return clean
 
 
+def clean_modes(raw: object) -> dict[str, dict[str, str]]:
+    modes: dict[str, dict[str, str]] = {}
+    if not isinstance(raw, dict):
+        return modes
+    for name in MODES:
+        item = raw.get(name)
+        if not isinstance(item, dict):
+            continue
+        slug = item.get("slug")
+        repo = item.get("repo") or ""
+        if (
+            isinstance(slug, str)
+            and SLUG_RE.match(slug)
+            and isinstance(repo, str)
+            and (not repo or GITHUB_REPO_RE.match(repo))
+        ):
+            modes[name] = {"slug": slug, "repo": repo}
+    return modes
+
+
+def load_modes(config_dir: Path) -> dict[str, dict[str, str]]:
+    try:
+        raw = json.loads((config_dir / "modes.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return clean_modes(raw)
+
+
+def is_light(hex_color: str) -> bool:
+    r, g, b = (int(hex_color[i : i + 2], 16) / 255.0 for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5
+
+
 def scan_installed_dirs(paths: dict[str, Path]) -> dict[str, Path]:
     installed: dict[str, Path] = {}
     for root in (paths["stock_themes"], paths["user_themes"]):
@@ -368,6 +403,7 @@ def build_snapshot(paths: dict[str, Path], catalog: list[dict[str, str]]) -> dic
         "entries": entries,
         "themePalettes": theme_palettes,
         "favorites": load_favorites(paths["config"]),
+        "modes": load_modes(paths["config"]),
     }
 
 
@@ -680,6 +716,46 @@ def cmd_apply(
     return proc.returncode
 
 
+def cmd_set_modes(paths: dict[str, Path], raw: str) -> int:
+    try:
+        modes = clean_modes(json.loads(raw))
+    except json.JSONDecodeError:
+        print("Invalid light and dark mode themes.", file=sys.stderr)
+        return 1
+    atomic_write(
+        paths["config"] / "modes.json",
+        (json.dumps(modes, indent=2) + "\n").encode("utf-8"),
+    )
+    print(json.dumps(modes))
+    return 0
+
+
+def cmd_mode(paths: dict[str, Path], name: str) -> int:
+    modes = load_modes(paths["config"])
+    if name == "toggle":
+        active = read_active_theme(paths)
+        if active == modes.get("dark", {}).get("slug"):
+            name = "light"
+        elif active == modes.get("light", {}).get("slug"):
+            name = "dark"
+        else:
+            # Neither saved theme is active: switch away from the current theme's brightness.
+            current = read_palette_file(paths["current"] / "theme" / "colors.toml")
+            background = current.get("background", "")
+            name = "dark" if background and is_light(background) else "light"
+
+    target = modes.get(name)
+    if not target:
+        print(f"No {name} mode theme is set.", file=sys.stderr)
+        return 1
+    slug = target["slug"]
+    directory = scan_installed_dirs(paths).get(slug)
+    palette = read_palette_file(directory / "colors.toml") if directory else {}
+    # Keep a solid background the user already chose for this theme; apply without --solid removes it.
+    solid = solid_background_path(paths["home"], slug).is_file()
+    return cmd_apply(paths, slug, target["repo"], palette.get("background", ""), solid)
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="gallery-helper")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -699,6 +775,10 @@ def main(argv: list[str]) -> int:
     p_apply.add_argument("--repo", default="")
     p_apply.add_argument("--background", default="")
     p_apply.add_argument("--solid", action="store_true")
+    p_modes = sub.add_parser("set-modes")
+    p_modes.add_argument("modes")
+    p_mode = sub.add_parser("mode")
+    p_mode.add_argument("name", choices=(*MODES, "toggle"))
 
     args = parser.parse_args(argv)
     paths = env_paths()
@@ -716,6 +796,10 @@ def main(argv: list[str]) -> int:
         return cmd_favorite(paths, args.slug)
     if args.cmd == "apply":
         return cmd_apply(paths, args.slug, args.repo, args.background, args.solid)
+    if args.cmd == "set-modes":
+        return cmd_set_modes(paths, args.modes)
+    if args.cmd == "mode":
+        return cmd_mode(paths, args.name)
     return 1
 
 

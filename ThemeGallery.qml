@@ -115,6 +115,13 @@ Item {
             root.open("{}")
             return "ok"
         }
+
+        // Switch to the saved light or dark mode theme, or flip between them.
+        function mode(name: string): string {
+            if (name !== "light" && name !== "dark" && name !== "toggle")
+                return "usage: mode light|dark|toggle"
+            return backend.switchMode(name) ? "ok" : "busy"
+        }
     }
 
     // Track external theme switches so the active badge stays accurate while keepLoaded is true.
@@ -202,6 +209,9 @@ Item {
 
         property var entries: []
         property var favorites: []
+        property var modes: ({})
+        property bool modesDirty: false
+        property bool savingModes: false
         property url preview: ""
         property bool previewLoading: false
         property string status: ""
@@ -256,6 +266,8 @@ Item {
                 themePalettes = snapshot.themePalettes
             if (Array.isArray(snapshot.favorites) && !favoriteProcess.running && !pendingFavoriteSlugs.length)
                 favorites = snapshot.favorites
+            if (snapshot.modes && typeof snapshot.modes === "object" && !savingModes && !modesDirty)
+                modes = snapshot.modes
             listChanged(false)
             if (bulkPaletteRequested)
                 loadAccentColors()
@@ -396,6 +408,39 @@ Item {
                 return
             const slug = pendingFavoriteSlugs.shift()
             favoriteProcess.run(["favorite", slug])
+        }
+
+        // entry null clears the mode's theme.
+        function setMode(mode, entry) {
+            var next = ({})
+            for (var key in modes)
+                next[key] = modes[key]
+            if (entry && entry.slug)
+                next[mode] = { slug: String(entry.slug), repo: String(entry.repo || "") }
+            else
+                delete next[mode]
+            modes = next
+            modesDirty = true
+            saveModes()
+        }
+
+        // Writes the whole set, so rapid toggles coalesce into one write after the running one.
+        function saveModes() {
+            if (savingModes || !modesDirty)
+                return
+            modesDirty = false
+            savingModes = true
+            modeSaveProcess.run(["set-modes", JSON.stringify(modes)])
+        }
+
+        function switchMode(name) {
+            if (busy)
+                return false
+            actionName = name === "toggle" ? qsTr("light/dark mode") : qsTr("%1 mode").arg(name)
+            busy = true
+            status = qsTr("Applying %1…").arg(actionName)
+            applyProcess.run(["mode", name])
+            return true
         }
 
         function apply(key, solidBackground) {
@@ -555,6 +600,17 @@ Item {
                 backend.status = qsTr("Could not save your favorites.")
             }
             backend.drainFavoriteQueue()
+        }
+    }
+
+    HelperProcess {
+        id: modeSaveProcess
+        collectStdout: false
+        onCompleted: function(exitCode) {
+            backend.savingModes = false
+            if (exitCode !== 0)
+                backend.status = qsTr("Could not save your light and dark mode themes.")
+            backend.saveModes()
         }
     }
 

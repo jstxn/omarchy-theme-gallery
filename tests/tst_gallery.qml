@@ -25,6 +25,7 @@ Item {
                     { key: "archwave", slug: "archwave", name: "Archwave", installed: false, solidBackground: false }
                 ]
                 property var favorites: []
+                property var modes: ({})
                 property string active: "everforest"
                 property string status: ""
                 property url preview: ""
@@ -59,6 +60,14 @@ Item {
                     if (idx === -1) next.push(slug)
                     else next.splice(idx, 1)
                     favorites = next
+                }
+                function setMode(mode, entry) {
+                    var next = ({})
+                    for (var key in modes)
+                        next[key] = modes[key]
+                    if (entry) next[mode] = { slug: entry.slug, repo: entry.repo || "" }
+                    else delete next[mode]
+                    modes = next
                 }
                 function replaceEntries(next) {
                     listAboutToChange(false)
@@ -117,12 +126,15 @@ Item {
             verify(installed && installed.visible)
             verify(community && !community.visible)
             compare(installed.text, "✓")
+            compare(findItem(host.view, "active-mark-everforest").text, "●")
+            compare(findItem(host.view, "active-mark-archwave").text, "")
 
             keyClick(Qt.Key_Return)
             compare(host.gallery.requests, ["archwave"])
             verify(!host.gallery.solidRequested)
 
             host.gallery.active = ""
+            compare(findItem(host.view, "active-mark-everforest").text, "")
             keyClick(Qt.Key_Up)
             keyClick(Qt.Key_Enter, Qt.KeypadModifier)
             compare(host.gallery.requests, ["archwave", "everforest"])
@@ -191,6 +203,60 @@ Item {
             compare(host.view.query, "f")
             compare(host.gallery.favorites, [])
             compare(host.gallery.requests, [])
+        }
+
+        function test_lightAndDarkModeThemes() {
+            var host = createHost()
+            var light = findItem(host.view, "light-mode")
+            var dark = findItem(host.view, "dark-mode")
+            verify(light && dark)
+
+            keyClick(Qt.Key_L)
+            compare(host.gallery.modes.light.slug, "everforest")
+            verify(light.checked && !dark.checked)
+            keyClick(Qt.Key_L)
+            verify(host.gallery.modes.light === undefined)
+            verify(!light.checked)
+            keyClick(Qt.Key_D)
+            compare(host.gallery.modes.dark.slug, "everforest")
+            verify(dark.checked)
+
+            // Checkboxes follow the highlighted theme; clicking saves it right away.
+            keyClick(Qt.Key_Down)
+            verify(!dark.checked)
+            mouseClick(light)
+            compare(host.gallery.modes.light.slug, "archwave")
+            compare(host.gallery.modes.dark.slug, "everforest")
+            verify(light.checked)
+            keyClick(Qt.Key_Up)
+            verify(dark.checked && !light.checked)
+            compare(host.gallery.requests, [])
+
+            // Typing inside search must not change modes.
+            keyClick(Qt.Key_F, Qt.ControlModifier)
+            keyClick(Qt.Key_D)
+            keyClick(Qt.Key_L)
+            compare(host.view.query, "dl")
+            compare(host.gallery.modes.dark.slug, "everforest")
+            compare(host.gallery.modes.light.slug, "archwave")
+        }
+
+        function test_tabCyclesThemeFilter() {
+            var host = createHost()
+            var list = findItem(host.view, "theme-list")
+            keyClick(Qt.Key_Tab)
+            compare(host.view.themeFilter, "installed")
+            tryCompare(list, "count", 1)
+            keyClick(Qt.Key_Tab)
+            compare(host.view.themeFilter, "favorites")
+            keyClick(Qt.Key_Tab)
+            compare(host.view.themeFilter, "all")
+            verify(list.activeFocus)
+
+            // Shift+Tab still moves focus instead of switching tabs.
+            keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
+            compare(host.view.themeFilter, "all")
+            verify(!list.activeFocus)
         }
 
         function test_favoriteFromRowAndFilter() {
@@ -282,6 +348,36 @@ Item {
             host.gallery.replaceEntries(installed)
             tryVerify(function() { return Math.abs((list.contentY - list.originY) - (offset + 28)) < 1 })
             compare(host.view.selectedKey, "theme-52")
+        }
+
+        function test_pageKeysMoveByScreenful() {
+            var host = createHost()
+            var many = []
+            for (var i = 0; i < 90; i++)
+                many.push({ key: "theme-" + i, slug: "theme-" + i, name: "theme-" + i, installed: false, solidBackground: false })
+            host.gallery.entries = many
+            var page = host.view.pageRows
+            verify(page > 1)
+
+            keyClick(Qt.Key_PageDown)
+            compare(host.view.selectedKey, "theme-" + page)
+            keyClick(Qt.Key_PageDown)
+            compare(host.view.selectedKey, "theme-" + (2 * page))
+            keyClick(Qt.Key_PageUp)
+            compare(host.view.selectedKey, "theme-" + page)
+
+            keyClick(Qt.Key_End)
+            compare(host.view.selectedKey, "theme-89")
+            keyClick(Qt.Key_Home)
+            compare(host.view.selectedKey, "theme-0")
+
+            // Paging clamps at the ends of the list.
+            for (var j = 0; j < 10; j++)
+                keyClick(Qt.Key_PageDown)
+            compare(host.view.selectedKey, "theme-89")
+            for (var k = 0; k < 10; k++)
+                keyClick(Qt.Key_PageUp)
+            compare(host.view.selectedKey, "theme-0")
         }
 
         function test_markupShapedStringsStayPlainText() {

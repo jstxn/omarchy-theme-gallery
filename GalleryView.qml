@@ -27,6 +27,8 @@ Rectangle {
     property var savedListPosition: null
 
     readonly property int themeRowHeight: 28
+    // One screenful minus a row, so the previous position stays in view after paging.
+    readonly property int pageRows: Math.max(1, Math.floor(themes.height / themeRowHeight) - 1)
     readonly property int favoriteSectionHeight: 20
     readonly property int otherSectionHeight: 24
     readonly property int smallRadius: Math.min(4, cornerRadius)
@@ -55,6 +57,7 @@ Rectangle {
     readonly property var selected: Model.findSelected(matches, selectedKey)
     readonly property var selectedPalette: Model.paletteFor(gallery ? gallery.themePalettes : ({}), selected)
     readonly property bool usesSolidBackground: !!(selected && selected.solidBackground)
+    readonly property var modes: gallery && gallery.modes ? gallery.modes : ({})
     readonly property bool isCurrentTheme: !!selected && !!gallery && selected.slug === gallery.active
     readonly property bool canApply: !!selected && !!gallery && !gallery.busy
         && (!isCurrentTheme || solidBackground.checked !== usesSolidBackground)
@@ -164,6 +167,11 @@ Rectangle {
         themes.forceActiveFocus()
     }
 
+    function cycleThemeFilter() {
+        const order = ["all", "installed", "favorites"]
+        setThemeFilter(order[(order.indexOf(themeFilter) + 1) % order.length])
+    }
+
     onSelectedChanged: {
         solidBackground.checked = root.usesSolidBackground
         if (gallery && typeof gallery.showPreview === "function")
@@ -211,6 +219,15 @@ Rectangle {
                     themes.positionViewAtIndex(nextIdx, ListView.Contain)
             })
         }
+    }
+
+    function isModeTheme(mode) {
+        return !!selected && !!modes[mode] && modes[mode].slug === selected.slug
+    }
+
+    function toggleModeTheme(mode) {
+        if (selected && gallery && typeof gallery.setMode === "function")
+            gallery.setMode(mode, isModeTheme(mode) ? null : selected)
     }
 
     function handleEscape() {
@@ -263,6 +280,20 @@ Rectangle {
         enabled: root.shortcutsEnabled && themes.activeFocus && solidBackground.enabled
         autoRepeat: false
         onActivated: solidBackground.toggle()
+    }
+    Shortcut {
+        sequence: "L"
+        context: Qt.WindowShortcut
+        enabled: root.shortcutsEnabled && themes.activeFocus && !!root.selected
+        autoRepeat: false
+        onActivated: root.toggleModeTheme("light")
+    }
+    Shortcut {
+        sequence: "D"
+        context: Qt.WindowShortcut
+        enabled: root.shortcutsEnabled && themes.activeFocus && !!root.selected
+        autoRepeat: false
+        onActivated: root.toggleModeTheme("dark")
     }
 
     component PlainLabel: Label {
@@ -320,6 +351,53 @@ Rectangle {
         ToolTip.visible: hovered && enabled
         ToolTip.delay: 500
         onClicked: root.toggleFavoriteSlug(themeSlug)
+    }
+
+    component FooterCheckBox: CheckBox {
+        id: box
+        visible: !!root.selected
+        font.family: root.fontFamily
+        font.pixelSize: root.fontPixelSize
+        focusPolicy: Qt.TabFocus
+        hoverEnabled: true
+        spacing: 6
+        padding: 4
+        ToolTip.visible: hovered
+        ToolTip.delay: 500
+        indicator: Rectangle {
+            implicitWidth: 13
+            implicitHeight: 13
+            radius: Math.min(2, root.smallRadius)
+            x: box.leftPadding
+            y: (box.height - height) / 2
+            border.width: 1
+            border.color: box.enabled && (box.checked || box.hovered || box.activeFocus)
+                          ? root.accent : root.border
+            color: box.checked ? root.selectedFill : "transparent"
+            PlainLabel {
+                anchors.centerIn: parent
+                text: "✓"
+                visible: box.checked
+                color: box.enabled ? root.accent : root.muted
+                font.pixelSize: 11
+            }
+        }
+        contentItem: PlainLabel {
+            leftPadding: box.indicator.width + box.spacing
+            text: box.text
+            font: box.font
+            color: box.enabled ? root.foreground : root.muted
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
+
+    // A saved setting, not a pending choice: clicks go straight to the gallery and checked stays bound.
+    component ModeCheckBox: FooterCheckBox {
+        required property string mode
+        checkable: false
+        enabled: !!root.gallery
+        checked: root.isModeTheme(mode)
+        onClicked: root.toggleModeTheme(mode)
     }
 
     component FilterButton: SquareButton {
@@ -577,6 +655,20 @@ Rectangle {
                         Keys.onUpPressed: root.moveSelection(-1)
                         Keys.onRightPressed: root.moveSelection(1)
                         Keys.onLeftPressed: root.moveSelection(-1)
+                        // Shift+Tab keeps normal focus navigation so the other controls stay keyboard-reachable.
+                        Keys.onTabPressed: root.cycleThemeFilter()
+                        Keys.onPressed: function(event) {
+                            // moveSelection clamps, so a full-list step lands on the first or last theme.
+                            const step = event.key === Qt.Key_PageDown ? root.pageRows
+                                       : event.key === Qt.Key_PageUp ? -root.pageRows
+                                       : event.key === Qt.Key_End ? root.matches.length
+                                       : event.key === Qt.Key_Home ? -root.matches.length
+                                       : 0
+                            if (step) {
+                                root.moveSelection(step)
+                                event.accepted = true
+                            }
+                        }
                         ScrollBar.vertical: ScrollBar {
                             policy: ScrollBar.AsNeeded
                             padding: 0
@@ -635,8 +727,10 @@ Rectangle {
                                 bottomPadding: 0
                                 hoverEnabled: true
                                 highlighted: !!root.selected && root.selected.key === delegateWrap.modelData.key
-                                Accessible.name: delegateWrap.modelData.installed ? qsTr("%1, installed").arg(delegateWrap.modelData.name)
-                                                                                  : delegateWrap.modelData.name
+                                readonly property bool isActiveTheme: !!root.gallery && delegateWrap.modelData.slug === root.gallery.active
+                                Accessible.name: isActiveTheme ? qsTr("%1, current theme").arg(delegateWrap.modelData.name)
+                                                 : delegateWrap.modelData.installed ? qsTr("%1, installed").arg(delegateWrap.modelData.name)
+                                                 : delegateWrap.modelData.name
                                 onClicked: { root.selectedKey = delegateWrap.modelData.key; themes.forceActiveFocus() }
                                 background: Rectangle {
                                     color: row.highlighted ? root.selectedFill : row.hovered ? root.hover : "transparent"
@@ -651,6 +745,14 @@ Rectangle {
                                 }
                                 contentItem: RowLayout {
                                     spacing: 6
+                                    PlainLabel {
+                                        objectName: "active-mark-" + delegateWrap.modelData.key
+                                        Layout.preferredWidth: 8
+                                        text: row.isActiveTheme ? "●" : ""
+                                        color: root.accent
+                                        font.pixelSize: 9
+                                        Accessible.ignored: true
+                                    }
                                     PlainLabel {
                                         Layout.fillWidth: true
                                         text: delegateWrap.modelData.name
@@ -762,6 +864,29 @@ Rectangle {
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 30
+                    FooterCheckBox {
+                        id: solidBackground
+                        objectName: "solid-background"
+                        enabled: !!root.gallery && !root.gallery.busy
+                                 && (!!root.selectedPalette.background || root.usesSolidBackground)
+                        checked: root.usesSolidBackground
+                        text: qsTr("Solid background")
+                        ToolTip.text: root.selectedPalette.background
+                                      ? qsTr("Use the theme’s background color as wallpaper (B)")
+                                      : qsTr("No background color is available for this theme")
+                    }
+                    ModeCheckBox {
+                        objectName: "light-mode"
+                        mode: "light"
+                        text: qsTr("Light mode")
+                        ToolTip.text: qsTr("Use this theme for light mode (L)")
+                    }
+                    ModeCheckBox {
+                        objectName: "dark-mode"
+                        mode: "dark"
+                        text: qsTr("Dark mode")
+                        ToolTip.text: qsTr("Use this theme for dark mode (D)")
+                    }
                     PlainLabel {
                         objectName: "status-label"
                         Layout.fillWidth: true
@@ -770,52 +895,6 @@ Rectangle {
                               : ""
                         elide: Text.ElideRight
                         color: root.muted
-                    }
-                    CheckBox {
-                        id: solidBackground
-                        objectName: "solid-background"
-                        visible: !!root.selected
-                        enabled: !!root.gallery && !root.gallery.busy
-                                 && (!!root.selectedPalette.background || root.usesSolidBackground)
-                        checked: root.usesSolidBackground
-                        text: qsTr("Solid background")
-                        font.family: root.fontFamily
-                        font.pixelSize: root.fontPixelSize
-                        focusPolicy: Qt.TabFocus
-                        hoverEnabled: true
-                        spacing: 6
-                        padding: 4
-                        indicator: Rectangle {
-                            implicitWidth: 13
-                            implicitHeight: 13
-                            radius: Math.min(2, root.smallRadius)
-                            x: solidBackground.leftPadding
-                            y: (solidBackground.height - height) / 2
-                            border.width: 1
-                            border.color: solidBackground.enabled && (solidBackground.checked
-                                          || solidBackground.hovered || solidBackground.activeFocus)
-                                          ? root.accent : root.border
-                            color: solidBackground.checked ? root.selectedFill : "transparent"
-                            PlainLabel {
-                                anchors.centerIn: parent
-                                text: "✓"
-                                visible: solidBackground.checked
-                                color: solidBackground.enabled ? root.accent : root.muted
-                                font.pixelSize: 11
-                            }
-                        }
-                        contentItem: PlainLabel {
-                            leftPadding: solidBackground.indicator.width + solidBackground.spacing
-                            text: solidBackground.text
-                            font: solidBackground.font
-                            color: solidBackground.enabled ? root.foreground : root.muted
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        ToolTip.text: root.selectedPalette.background
-                                      ? qsTr("Use the theme’s background color as wallpaper (B)")
-                                      : qsTr("No background color is available for this theme")
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 500
                     }
                     FavoriteButton {
                         objectName: "selected-favorite"
@@ -855,10 +934,13 @@ Rectangle {
                 anchors.rightMargin: 8
                 spacing: 12
 
-                KeyHint { keys: "↑↓"; label: qsTr("Navigate") }
+                KeyHint { keys: "↑↓ PgUp/PgDn Home/End"; label: qsTr("Navigate") }
+                KeyHint { keys: "Tab"; label: qsTr("Switch tab") }
                 KeyHint { keys: "Enter/Space"; label: qsTr("Apply") }
                 KeyHint { keys: "F"; label: qsTr("Favorite") }
                 KeyHint { keys: "B"; label: qsTr("Solid bg") }
+                KeyHint { keys: "L"; label: qsTr("Light mode") }
+                KeyHint { keys: "D"; label: qsTr("Dark mode") }
                 KeyHint { keys: "Ctrl+F"; label: qsTr("Search") }
                 KeyHint { keys: "Ctrl+R"; label: qsTr("Refresh") }
                 KeyHint { keys: "Esc"; label: qsTr("Close") }
