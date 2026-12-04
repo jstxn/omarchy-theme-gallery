@@ -220,9 +220,14 @@ def atomic_write(path: Path, data: bytes) -> None:
         raise
 
 
+def is_own_file(path: Path) -> bool:
+    """A regular file inside the theme folder itself; a theme checkout's symlink could point anywhere."""
+    return path.is_file() and not path.is_symlink()
+
+
 def find_preview(theme_dir: Path) -> str:
     try:
-        entries = sorted(p for p in theme_dir.iterdir() if p.is_file())
+        entries = sorted(p for p in theme_dir.iterdir() if is_own_file(p))
     except OSError:
         return ""
     by_lower = {p.name.lower(): p for p in entries}
@@ -230,11 +235,13 @@ def find_preview(theme_dir: Path) -> str:
         if name in by_lower:
             return str(by_lower[name].resolve())
     bg_dir = theme_dir / "backgrounds"
+    if bg_dir.is_symlink():
+        return ""
     try:
         backgrounds = sorted(
             p
             for p in bg_dir.iterdir()
-            if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+            if is_own_file(p) and p.suffix.lower() in IMAGE_EXTENSIONS
         )
     except OSError:
         return ""
@@ -770,10 +777,17 @@ def cmd_mode(paths: dict[str, Path], name: str) -> int:
         return 1
     slug = target["slug"]
     directory = scan_installed_dirs(paths).get(slug)
-    palette = read_palette_file(directory / "colors.toml") if directory else {}
+    # Switching modes never installs: it often runs from a key binding with the gallery closed.
+    if not directory:
+        print(
+            f"The {name} mode theme “{slug}” is not installed. Install it from the gallery first.",
+            file=sys.stderr,
+        )
+        return 1
+    palette = read_palette_file(directory / "colors.toml")
     # Keep a solid background the user already chose for this theme; apply without --solid removes it.
     solid = solid_background_path(paths["home"], slug).is_file()
-    return cmd_apply(paths, slug, target["repo"], palette.get("background", ""), solid)
+    return cmd_apply(paths, slug, "", palette.get("background", ""), solid)
 
 
 def update_available(plugin_dir: Path) -> bool:

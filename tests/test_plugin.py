@@ -253,6 +253,17 @@ class GalleryHelperWorkflowTests(unittest.TestCase):
         )
         toggle_to("everforest")
 
+        # A saved theme that is not installed is never installed by a mode switch.
+        res = self.run_helper(
+            "set-modes",
+            json.dumps({"dark": {"slug": "missing", "repo": "https://github.com/user/omarchy-missing"}}),
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        res = self.run_helper("mode", "dark")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("not installed", res.stderr)
+        self.assertNotIn("install", self.log_file.read_text(encoding="utf-8"))
+
     def test_apply_times_out_and_stops_the_whole_command(self):
         pids = Path(self.tmp.name) / "pids"
         hanging = Path(self.tmp.name) / "hanging-omarchy"
@@ -317,6 +328,24 @@ class GalleryHelperWorkflowTests(unittest.TestCase):
             "apply", "--slug", "broken", "--repo", "https://github.com/user/omarchy-broken"
         )
         self.assertNotEqual(res.returncode, 0)
+
+        # Preview links out of a theme checkout are skipped.
+        outside = Path(self.tmp.name) / "outside"
+        outside.mkdir()
+        (outside / "secret.png").write_bytes(b"x")
+        linked = user_themes / "linked"
+        (linked / "backgrounds").mkdir(parents=True)
+        (linked / "preview.png").symlink_to(outside / "secret.png")
+        (linked / "backgrounds" / "1.png").symlink_to(outside / "secret.png")
+        (linked / "backgrounds" / "2.png").write_bytes(b"x")
+        (user_themes / "linkedbg").mkdir()
+        (user_themes / "linkedbg" / "backgrounds").symlink_to(outside)
+        local = {
+            e["slug"]: e["local"]
+            for e in json.loads(self.run_helper("scan").stdout)["entries"]
+        }
+        self.assertEqual(local["linked"], str((linked / "backgrounds" / "2.png").resolve()))
+        self.assertEqual(local["linkedbg"], "")
 
     def test_scan_marks_fresh_palette_cache_as_checked(self):
         cache_dir = self.cache / "omarchy-theme-gallery"

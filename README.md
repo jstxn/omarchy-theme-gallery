@@ -92,7 +92,7 @@ Pick one theme for light mode (**L**) and one for dark mode (**D**), then switch
 omarchy-shell jstxn.theme-gallery mode toggle   # or: mode light, mode dark
 ```
 
-`toggle` flips to the other saved theme. If neither is active, it switches away from the current theme's brightness. A theme keeps its solid background when you switch to it. Bind the command to a key like the shortcut above.
+`toggle` flips to the other saved theme. If neither is active, it switches away from the current theme's brightness. A theme keeps its solid background when you switch to it. Switching only applies installed themes: install a theme from the gallery before you switch to it. Bind the command to a key like the shortcut above.
 
 ## Keyboard shortcuts
 
